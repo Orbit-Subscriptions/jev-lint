@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { loadRecords } from "./findings";
-import { appendRecords, type CheckRecord, findingsLogPath, toErrorRecords, toRecords } from "./findingsLog";
+import { appendRecords, type CheckRecord, findingsLogPath, isGitIgnored, toErrorRecords, toRecords } from "./findingsLog";
 import { lintChange } from "./lint";
 import { trackedFiles } from "./outcomes";
 
@@ -23,13 +23,19 @@ export function unresolved(records: CheckRecord[], event: StopEvent, now = Date.
   const recent = records.filter(
     (r) => r.session === event.session_id && (!event.agent_id || r.agent === event.agent_id) && now - Date.parse(r.ts) <= LOOKBACK_MS,
   );
-  return trackedFiles(recent)
-    .flatMap(({ latestEdit, warnings }) => {
-      const rules = [...warnings.values()].filter((warning) => warning.pending).map((warning) => warning.hit.rule);
-      return rules.length ? [{ ...latestEdit, rules }] : [];
-    })
-    .sort((a, b) => b.ts.localeCompare(a.ts))
-    .slice(0, MAX_FILES);
+  return (
+    trackedFiles(recent)
+      .flatMap(({ latestEdit, warnings }) => {
+        const rules = [...warnings.values()]
+          .filter((warning) => warning.pending && !warning.hit.reportOnly)
+          .map((warning) => warning.hit.rule);
+        return rules.length ? [{ ...latestEdit, rules }] : [];
+      })
+      // An ignored file takes no slot: no commit carries it, so it needs no outcome.
+      .filter((r) => !isGitIgnored(isAbsolute(r.file) ? r.file : join(r.repo, r.file), r.repo))
+      .sort((a, b) => b.ts.localeCompare(a.ts))
+      .slice(0, MAX_FILES)
+  );
 }
 
 async function main() {

@@ -176,7 +176,8 @@ export async function askNouls(state: unknown, questions: Record<string, NoulQue
   if (provider === "cloudflare") return askCloudflare(state, questions, opts);
   if (provider === "openai") return askDecisions(state, questions, opts);
   const baseUrl = opts.baseUrl ?? process.env.TYPESAFE_BASE_URL ?? DEFAULT_BASE_URL;
-  const key = isTypeSafe(baseUrl) ? apiKey() : "local";
+  const openRouter = new URL(baseUrl).hostname === "openrouter.ai";
+  const key = openRouter ? process.env.OPENROUTER_API_KEY : isTypeSafe(baseUrl) ? apiKey() : "local";
   if (!key) throw new Error("TYPESAFE_API_KEY not set and no Keychain item 'typesafe-api-key'");
 
   const body = JSON.stringify({ state, model: opts.model ?? process.env.JEV_LINT_MODEL ?? "jev-latest", questions });
@@ -185,7 +186,7 @@ export async function askNouls(state: unknown, questions: Record<string, NoulQue
   for (let attempt = 0; ; attempt++) {
     const outcome = await withRequestDeadline(opts.timeoutMs ?? 10_000, "TypeSafe deadline exceeded", async (signal) => {
       const post = opts.postReview ?? fetch;
-      const res = await post(`${baseUrl}/v1/systemone`, {
+      const res = await post(openRouter ? `${baseUrl}/api/alpha/decisions` : `${baseUrl}/v1/systemone`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${key}`,

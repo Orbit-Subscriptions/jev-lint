@@ -89,6 +89,8 @@ describe("lint helpers", () => {
       model: "m",
       asked: 1,
       gatedOut: 0,
+      ruleRevision: "r1",
+      evaluatedRules: [],
     };
     expect(formatFeedback([{ ...base, findings: [] }])).toBe("");
     const text = formatFeedback([{ ...base, findings: [{ ruleId: "r", probability: 0.6, tier: "medium", fix: "do x" }] }]);
@@ -97,6 +99,34 @@ describe("lint helpers", () => {
     expect(text).toContain("only the code this edit added");
     const whole = formatFeedback([{ ...base, changeKind: "write", findings: [{ ruleId: "r", probability: 0.9, tier: "high", fix: "x" }] }]);
     expect(whole).toContain("whole file");
+  });
+
+  test("feedback ends with JEV_LINT_DISMISS_HINT when it is set", () => {
+    const result = {
+      filePath: "a.ts",
+      changeKind: "edit" as const,
+      language: "typescript",
+      probabilities: {},
+      latencyMs: 1,
+      inputTokens: 1,
+      model: "m",
+      asked: 1,
+      gatedOut: 0,
+      ruleRevision: "r1",
+      evaluatedRules: [],
+      findings: [{ ruleId: "r", probability: 0.9, tier: "high" as const, fix: "x" }],
+    };
+    const saved = process.env.JEV_LINT_DISMISS_HINT;
+    try {
+      delete process.env.JEV_LINT_DISMISS_HINT;
+      expect(formatFeedback([result])).toEndWith("just fix real issues.");
+      process.env.JEV_LINT_DISMISS_HINT = "When a flag is wrong, record why: dismiss <rule>";
+      expect(formatFeedback([result])).toEndWith("just fix real issues.\nWhen a flag is wrong, record why: dismiss <rule>");
+      expect(formatFeedback([{ ...result, findings: [] }])).toBe("");
+    } finally {
+      if (saved === undefined) delete process.env.JEV_LINT_DISMISS_HINT;
+      else process.env.JEV_LINT_DISMISS_HINT = saved;
+    }
   });
 });
 

@@ -113,6 +113,16 @@ jev-lint moves that check to the moment the file is written. In plain terms:
 4. Every check is logged, so the team can see where agents keep tripping up and adjust
    rules or instructions later — see [What's in the box](#whats-in-the-box).
 
+For Markdown, each prose sentence goes on its own line before Jev reads it. When a Markdown
+check flags a rule, the hook asks the rule again about each paragraph and then each sentence,
+and the feedback lists the places that break it under `Where:`. A fix-tier Markdown finding
+that no paragraph or sentence confirms on its own becomes one to double-check.
+
+For Markdown, each prose sentence goes on its own line before Jev reads it. When a Markdown
+check flags a rule, the hook asks the rule again about each paragraph and then each sentence,
+and the feedback lists the places that break it under `Where:`. A fix-tier Markdown finding
+that no paragraph or sentence confirms on its own becomes one to double-check.
+
 For the tiers, the pattern gate, and the rest of the mechanics, see
 [Rule packs](#rule-packs) in the reference section below.
 
@@ -309,6 +319,18 @@ Or by hand:
   "hooks": [{ "type": "command", "command": "JEV_LINT_MODEL=jev-1.13.0 bun \"/absolute/path/to/jev-lint/src/hook.ts\"", "timeout": 15 }] }
 ```
 
+**Bash commands (Claude Code):** a Bash command names no file, so the hook snapshots the
+working tree before the command and checks each file the command changed after it. Add the
+same command under `hooks.PreToolUse`, `hooks.PostToolUse`, and `hooks.PostToolUseFailure`:
+
+```json
+{ "matcher": "Bash",
+  "hooks": [{ "type": "command", "command": "JEV_LINT_MODEL=jev-1.13.0 bun \"/absolute/path/to/jev-lint/src/hook.ts\"", "timeout": 15 }] }
+```
+
+A file whose content existed before the command, in the base commit or a stash entry, is
+skipped: `git checkout`, `git pull`, `git reset`, or `git stash pop` wrote it, not the agent.
+
 `--skills` links the skills into `~/.agents/skills`, `~/.claude/skills` and `~/.codex/skills`,
 so they're available in every repo.
 
@@ -398,6 +420,11 @@ controls which rules apply in that repo:
   `{"ts-unvalidated-external-data": ["src/providers/**"]}`.
 - `thresholds` sets a rule's own confidence cutoffs, e.g. `{"ts-no-magic-numbers": {"medium": null}}`
   to show only its high-confidence findings.
+
+A repo rule with `"reportOnly": true` is still asked, and its findings go to the findings log
+with `reportOnly`, but the agent never sees them and the re-check skips them. Use it to pilot a
+rule before it gives feedback. Each findings-log record also carries `ruleRevision`, a hash of
+the rules, cutoffs, and tiers that judged it, and `evaluatedRules`, the rules the judge scored.
 
 A repo rule can also carry `paths` globs (e.g. `["src/routes/**"]` or `["**/*.tsx"]`) so it's
 only asked where its convention holds. That's useful in multi-language repos, and for
@@ -532,10 +559,12 @@ Two rules were removed because the model is weak at counting and tracing; use a 
 | `JEV_LINT_TIMEOUT_MS` | `8000` | Shared timeout budget for all files in a hook event |
 | `JEV_LINT_LOG` | unset | Debug: append every raw judgment to a JSONL file |
 | `JEV_LINT_FINDINGS_LOG` | `~/.local/state/jev-lint/findings.jsonl` | Findings log used by `jev-lint-learn`; `off` disables it |
-| `TYPESAFE_BASE_URL` | `https://api.typesafe.ai` | Any `/v1/systemone` server, e.g. a local Kev or Laya (no key needed) |
+| `TYPESAFE_BASE_URL` | `https://api.typesafe.ai` | Any `/v1/systemone` server, e.g. a local Kev or Laya (no key needed). `https://openrouter.ai` sends the same request to OpenRouter's Decisions API, with `OPENROUTER_API_KEY` |
 | `JEV_LINT_RECHECK` | `on` | `off` disables the end-of-turn re-check (`src/recheck.ts`) that gives each finding a fixed/kept outcome |
-| `JEV_LINT_SCOPE` | `repo` | Only files inside the repo around the session's cwd are checked; `all` also checks scratch files elsewhere (such as `/tmp` debug scripts, where printing is usually intended) |
+| `JEV_LINT_SCOPE` | `repo` | Only files inside the repo around the session's cwd are checked; `all` also checks scratch files elsewhere (such as `/tmp` debug scripts, where printing is usually intended). With `repo`, files that Git ignores are skipped too, by the hook and the re-check |
 | `JEV_LINT_DAEMON` | `on` | `off` checks in the hook process every time. When `on`, the first check starts a small background process that keeps the API connection open and reads the key once; later checks go through it (about 100 ms faster each). It is local only (a user-only Unix socket), exits after 30 idle minutes (`JEV_LINT_DAEMON_IDLE_MS`) or when jev-lint's code changes, and the hook falls back to checking in process if it is unavailable. |
+| `JEV_LINT_RECALL_CUTOFF` | unset | `validate.ts` only: count recall and clean-edit false alarms at this probability instead of at the cutoff the hook shows each rule |
+| `JEV_LINT_DISMISS_HINT` | unset | A last line for the feedback, such as the command that records a wrong flag |
 | `JEV_LINT_DEBUG` | unset | Print errors to stderr, including why each failed check failed (e.g. `Cloudflare 401`) |
 
 ### Cloudflare Clef (optional)

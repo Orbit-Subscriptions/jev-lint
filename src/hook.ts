@@ -14,14 +14,16 @@
 //        per conversation; after that the edit goes through with the finding as a hint.
 //      JEV_LINT_DAEMON=off  always check in process instead of via the warm daemon (daemon.ts)
 //      JEV_LINT_SCOPE=repo (default: only files inside the repo around cwd) | all (scratch files too)
+//      JEV_LINT_DISMISS_HINT  an optional last line for the feedback, such as how to record a wrong flag
 
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { bashChanges, saveBashSnapshot } from "./bashChanges";
 import { MAX_FILES, runChecks, type Settled } from "./checks";
 import { checkViaDaemon, daemonEnabled, startDaemon } from "./daemonClient";
 import { extractChanges } from "./extract";
 import { formatFeedback } from "./feedback";
-import { appendRecords, isInsideRepo, stateDir, toErrorRecords, toRecords } from "./findingsLog";
+import { appendRecords, isGitIgnored, isInsideRepo, stateDir, toErrorRecords, toRecords } from "./findingsLog";
 import type { LintResult } from "./lint";
 
 // Pre-write mode: how often one rule may block one file in a conversation before it lets the
@@ -61,18 +63,27 @@ async function main() {
   const raw = await Bun.stdin.text();
   const event = JSON.parse(raw);
   const pre = event.hook_event_name === "PreToolUse";
-  if (event.hook_event_name && event.hook_event_name !== "PostToolUse" && !pre) return;
+  // A Bash command names no file: PreToolUse snapshots the working tree, and PostToolUse diffs it.
+  // A command that exits non-zero ends with PostToolUseFailure instead, and it can still change files.
+  const bash = event.tool_name === "Bash";
+  const failure = bash && event.hook_event_name === "PostToolUseFailure";
+  if (event.hook_event_name && event.hook_event_name !== "PostToolUse" && !pre && !failure) return;
+  if (bash && pre) {
+    saveBashSnapshot(event);
+    return;
+  }
 
   const tiers = new Set((process.env.JEV_LINT_TIERS ?? "high,medium").split(","));
   const timeoutMs = Number(process.env.JEV_LINT_TIMEOUT_MS ?? 8000);
 
   // Skip files outside the working repo (scratchpad and /tmp debug scripts): printing and
-  // throwaway code are the point there, and real-world logs showed them as pure noise.
+  // throwaway code are the point there, and real-world logs showed them as pure noise. Skip files
+  // that Git ignores, such as `.tmp/` scripts, for the same reason: no commit carries them.
   // JEV_LINT_SCOPE=all checks them anyway; the findings log still only keeps repo files.
   const cwd = event.cwd ?? process.cwd();
   const everything = process.env.JEV_LINT_SCOPE === "all";
-  const changes = extractChanges(event)
-    .filter((c) => everything || isInsideRepo(c.filePath, cwd))
+  const changes = (bash ? bashChanges(event) : extractChanges(event))
+    .filter((c) => everything || (isInsideRepo(c.filePath, cwd) && !isGitIgnored(c.filePath, cwd)))
     .slice(0, MAX_FILES);
   if (!changes.length) return;
 
@@ -91,7 +102,7 @@ async function main() {
   if (process.env.JEV_LINT_DEBUG) for (const s of settled) if (!s.ok) process.stderr.write(`[jev-lint] check failed: ${s.error}\n`);
   const results = settled
     .flatMap((s) => (s.ok && s.value ? [s.value] : []))
-    .map((r): LintResult => ({ ...r, findings: r.findings.filter((f) => tiers.has(f.tier)) }));
+    .map((r): LintResult => ({ ...r, findings: r.findings.filter((f) => f.reportOnly || tiers.has(f.tier)) }));
 
   if (process.env.JEV_LINT_LOG) {
     const errors = settled.flatMap((s) => (s.ok ? [] : [s.error]));
@@ -118,7 +129,9 @@ async function main() {
 
   const feedback = formatFeedback(results);
   if (pre) {
-    const high = results.flatMap((r) => r.findings.filter((f) => f.tier === "high").map((f) => `${r.filePath}|${f.ruleId}`));
+    const high = results.flatMap((r) =>
+      r.findings.filter((f) => !f.reportOnly && f.tier === "high").map((f) => `${r.filePath}|${f.ruleId}`),
+    );
     const blocking = high.filter((key) => countDenial(event.session_id, key) < MAX_DENIALS);
     if (blocking.length) {
       for (const key of blocking) recordDenial(event.session_id, key);
@@ -138,7 +151,7 @@ async function main() {
     const output =
       process.env.JEV_LINT_MODE === "block"
         ? { decision: "block", reason: feedback }
-        : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: feedback } };
+        : { hookSpecificOutput: { hookEventName: failure ? "PostToolUseFailure" : "PostToolUse", additionalContext: feedback } };
     process.stdout.write(JSON.stringify(output));
   }
 

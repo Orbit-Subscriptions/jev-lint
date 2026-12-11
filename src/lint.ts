@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { assignedFlagCall } from "./booleanTrapGate";
 import type { ChangedFile } from "./extract";
 import { askNouls, type JudgeProvider, type NoulQuestion } from "./jev";
+import { type Located, locateFindings } from "./locate";
+import { addedCodeForJev } from "./prose";
 import { findRepoConfig } from "./repoRules";
 import { ruleApplies } from "./ruleGate";
 import { type WarningEvidence, warningEvidence } from "./warningEvidence";
@@ -34,14 +37,26 @@ export type Rule = {
   // the "double-check" tier for this rule, so only high-confidence findings are shown.
   thresholds?: RuleThresholds;
   status?: "candidate";
+  // `reportOnly`: the findings log records the rule's findings, but the agent never sees them.
+  reportOnly?: boolean;
 };
 export type RuleThresholds = { high?: number; medium?: number | null | Record<string, number> };
 // `filenames`: exact file names that belong to the set when the extension alone can't say
 // (Bazel's BUILD, BUILD.bazel, WORKSPACE, MODULE.bazel).
 export type RuleSet = { language: string; extensions: string[]; filenames?: string[]; rules: Rule[] };
 export type Tier = "high" | "medium";
+// `located`: for a Markdown finding, the places that break the rule on their own (locate.ts).
 // `when` is carried so the findings log can point at the lines that most plausibly triggered it.
-export type Finding = { ruleId: string; probability: number; tier: Tier; fix: string; evidence?: WarningEvidence; when?: string[] };
+export type Finding = {
+  ruleId: string;
+  probability: number;
+  tier: Tier;
+  fix: string;
+  evidence?: WarningEvidence;
+  when?: string[];
+  located?: Located;
+  reportOnly?: true;
+};
 
 // Built-in packs live in rules/<language>.json ("hygiene") and rules/<language>.<pack>.json.
 // "hygiene": small code-hygiene rules. "practices": opinionated framework and language best
@@ -190,6 +205,8 @@ export type LintResult = {
   model: string;
   asked: number; // rules sent to the model after gating
   gatedOut: number; // rules skipped by their `when` patterns
+  ruleRevision: string; // hash of the full rule set, cutoffs, and shown tiers that judged the change
+  evaluatedRules: string[]; // asked rules with a valid score
 };
 
 export async function lintChange(
@@ -216,7 +233,7 @@ export async function lintChange(
   const gate = opts.gate ?? process.env.JEV_LINT_GATE !== "off";
   const asked = gate ? gateRules(ruleSet, change.addedCode, change.unchangedFlagLines) : ruleSet;
   const call = assignedCallFor(asked, change.addedCode, change.unchangedFlagLines);
-  const state = { language: ruleSet.language, file_path: change.filePath, added_code: change.addedCode };
+  const state = { language: ruleSet.language, file_path: change.filePath, added_code: addedCodeForJev(ruleSet.language, change.addedCode) };
   const started = performance.now();
   const response = asked.rules.length
     ? await askNouls(state, buildQuestions(asked, call), opts)
@@ -232,6 +249,10 @@ export async function lintChange(
   )
     throw new Error("Invalid or missing whole-file recheck score");
 
+  const ruleRevision = createHash("sha256")
+    .update(JSON.stringify({ rules: full, thresholds: opts.thresholds ?? THRESHOLDS, tiers: process.env.JEV_LINT_TIERS ?? "high,medium" }))
+    .digest("hex");
+  const evaluatedRules = asked.rules.filter(({ id }) => Number.isFinite(response.answers[id]?.noul)).map(({ id }) => id);
   const probabilities: Record<string, number> = {};
   const findings: Finding[] = [];
   for (const rule of ruleSet.rules) {
@@ -246,9 +267,35 @@ export async function lintChange(
         fix: rule.fix,
         evidence: warningEvidence(rule, change.addedCode, call),
         ...(rule.when ? { when: rule.when } : {}),
+        ...(rule.reportOnly === true ? { reportOnly: true as const } : {}),
       });
   }
   findings.sort((a, b) => b.probability - a.probability);
+
+  // Locating never fails the check: without locations, the agent gets the finding as before. A
+  // fix-tier Markdown finding that no paragraph or sentence confirms becomes one to double-check.
+  // A skipped, failed, or late locate run leaves the finding's tier as it is.
+  try {
+    const timeoutMs = (opts.timeoutMs ?? 10_000) - (performance.now() - started);
+    const { located, unconfirmed } = await locateFindings(
+      change,
+      ruleSet,
+      findings.filter((finding) => !finding.reportOnly),
+      {
+        timeoutMs,
+        thresholds: opts.thresholds,
+        judge: { baseUrl: opts.baseUrl, provider: opts.provider, model: opts.model, postReview: opts.postReview },
+        answeredBy: response.model,
+      },
+    );
+    for (const f of findings) {
+      const found = located.get(f.ruleId);
+      if (found !== undefined) f.located = found;
+      if (unconfirmed.has(f.ruleId) && f.tier === "high") f.tier = "medium";
+    }
+  } catch {
+    // no locations
+  }
 
   return {
     filePath: change.filePath,
@@ -261,5 +308,7 @@ export async function lintChange(
     model: response.model,
     asked: asked.rules.length,
     gatedOut: ruleSet.rules.length - asked.rules.length,
+    ruleRevision,
+    evaluatedRules,
   };
 }
