@@ -16,6 +16,7 @@
 // and their `excerpt` is always the first 400 chars (for a whole-file write, the imports).
 // Default path: ~/.local/state/jev-lint/findings.jsonl. JEV_LINT_FINDINGS_LOG=off disables it.
 
+import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
@@ -94,6 +95,16 @@ export function isInsideRepo(filePath: string, cwd: string): boolean {
   const root = repoRoot(join(cwd, "_"), cwd);
   const rel = relative(root, absolute);
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+// Git ignores the file, as `git check-ignore` decides from the repository that holds it. No commit
+// carries an ignored file, such as one under `.tmp/`, so its checks are noise. Exit status 0 means
+// ignored. Every other result counts as not ignored, so the file keeps its check: status 1 (not
+// ignored), status 128 (a file outside any repository, or another fatal Git error), and a Git that
+// does not start.
+export function isGitIgnored(filePath: string, cwd: string): boolean {
+  const absolute = isAbsolute(filePath) ? filePath : resolve(cwd, filePath);
+  return spawnSync("git", ["check-ignore", "-q", "--", absolute], { cwd: dirname(absolute), stdio: "ignore" }).status === 0;
 }
 
 type HookIds = { session_id?: string; agent_id?: string; tool_name?: string; cwd?: string };

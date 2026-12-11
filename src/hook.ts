@@ -23,7 +23,7 @@ import { MAX_FILES, runChecks, type Settled } from "./checks";
 import { checkViaDaemon, daemonEnabled, startDaemon } from "./daemonClient";
 import { extractChanges } from "./extract";
 import { formatFeedback } from "./feedback";
-import { appendRecords, isInsideRepo, stateDir, toErrorRecords, toRecords } from "./findingsLog";
+import { appendRecords, isGitIgnored, isInsideRepo, stateDir, toErrorRecords, toRecords } from "./findingsLog";
 import type { LintResult } from "./lint";
 
 // Pre-write mode: how often one rule may block one file in a conversation before it lets the
@@ -77,12 +77,13 @@ async function main() {
   const timeoutMs = Number(process.env.JEV_LINT_TIMEOUT_MS ?? 8000);
 
   // Skip files outside the working repo (scratchpad and /tmp debug scripts): printing and
-  // throwaway code are the point there, and real-world logs showed them as pure noise.
+  // throwaway code are the point there, and real-world logs showed them as pure noise. Skip files
+  // that Git ignores, such as `.tmp/` scripts, for the same reason: no commit carries them.
   // JEV_LINT_SCOPE=all checks them anyway; the findings log still only keeps repo files.
   const cwd = event.cwd ?? process.cwd();
   const everything = process.env.JEV_LINT_SCOPE === "all";
   const changes = (bash ? bashChanges(event) : extractChanges(event))
-    .filter((c) => everything || isInsideRepo(c.filePath, cwd))
+    .filter((c) => everything || (isInsideRepo(c.filePath, cwd) && !isGitIgnored(c.filePath, cwd)))
     .slice(0, MAX_FILES);
   if (!changes.length) return;
 

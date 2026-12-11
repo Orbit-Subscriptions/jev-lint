@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { CheckRecord } from "../src/findingsLog";
 import { unresolved } from "../src/recheck";
 
@@ -44,5 +48,14 @@ describe("recheck: which files still need an outcome", () => {
 
   test("ignores records older than a day", () => {
     expect(unresolved([rec({ flagged: flag, ts: "2026-09-25T12:00:00.000Z" })], { session_id: "s1" }, NOW)).toEqual([]);
+  });
+
+  test("leaves out files that Git ignores before it takes the first MAX_FILES files", () => {
+    const repo = mkdtempSync(join(tmpdir(), "recheck-ignored-"));
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    writeFileSync(join(repo, ".gitignore"), "scratch-*.ts\n");
+    const scratch = Array.from({ length: 8 }, (_, i) => rec({ repo, file: `scratch-${i}.ts`, flagged: flag }));
+    const records = [...scratch, rec({ repo, file: "kept.ts", flagged: flag })];
+    expect(unresolved(records, { session_id: "s1" }, NOW).map((r) => r.file)).toEqual(["kept.ts"]);
   });
 });
