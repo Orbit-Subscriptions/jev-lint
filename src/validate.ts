@@ -2,6 +2,10 @@
 // Validate a repo's generated rules against its labeled examples before trusting them.
 //   bun ~/Repos/jev-lint/src/validate.ts [path/to/.jev-lint] [--json]
 //
+// Recall and the clean-edit false-alarm rate count a case as flagged when the hook would show it.
+// JEV_LINT_RECALL_CUTOFF=<p> counts it as flagged at p or above instead, such as 0.5 for a repo
+// whose rules are still being tuned toward recall at the cutoffs the hook shows.
+//
 // .jev-lint/cases.jsonl lines: {"id","file_path","code","labels":["rule-id",...]}
 // Labels must be complete: every rule in that language that the code violates.
 // Exit code 1 when any rule fails the bar, so it can gate CI or an agent loop.
@@ -37,7 +41,17 @@ type Counts = {
   tpMed: number;
   fpMed: number;
   fnMed: number;
+  tpRecall: number; // positives flagged for recall: shown by the hook, or at JEV_LINT_RECALL_CUTOFF
 };
+
+function recallCutoff(): number | undefined {
+  const raw = process.env.JEV_LINT_RECALL_CUTOFF;
+  if (raw === undefined || raw === "") return undefined;
+  const cutoff = Number(raw);
+  if (!Number.isFinite(cutoff) || cutoff <= 0 || cutoff > 1) throw new Error(`JEV_LINT_RECALL_CUTOFF must be in (0, 1], got ${raw}`);
+  return cutoff;
+}
+const RECALL_CUTOFF = recallCutoff();
 
 const { values: args, positionals } = parseArgs({ allowPositionals: true, options: { json: { type: "boolean", default: false } } });
 const dir = resolve(positionals[0] ?? ".jev-lint");
@@ -64,7 +78,7 @@ const counts: Record<string, Counts> = {};
 const rulesById: Record<string, Rule> = {};
 for (const set of ruleSets)
   for (const r of set.rules) {
-    counts[r.id] = { pos: 0, neg: 0, gatedMisses: 0, pathMisses: 0, tpHigh: 0, fpHigh: 0, tpMed: 0, fpMed: 0, fnMed: 0 };
+    counts[r.id] = { pos: 0, neg: 0, gatedMisses: 0, pathMisses: 0, tpHigh: 0, fpHigh: 0, tpMed: 0, fpMed: 0, fnMed: 0, tpRecall: 0 };
     rulesById[r.id] = r;
   }
 
@@ -104,8 +118,9 @@ const worker = async () => {
       const tier = tierFor(p, THRESHOLDS, r.thresholds, response.model);
       if (tier === "high") actual ? k.tpHigh++ : k.fpHigh++;
       if (tier) actual ? k.tpMed++ : k.fpMed++;
-      if (!tier && actual) k.fnMed++;
-      flagged ||= tier !== undefined;
+      const recalled = RECALL_CUTOFF === undefined ? tier !== undefined : p >= RECALL_CUTOFF;
+      if (actual) recalled ? k.tpRecall++ : k.fnMed++;
+      flagged ||= recalled;
     }
     if (!c.labels.some((l) => set.rules.some((r) => r.id === l))) {
       cleanCases++;
@@ -130,7 +145,7 @@ const report = Object.entries(counts).map(([id, k]) => {
   const shown = medium ?? high;
   const precisionHigh = ratio(k.tpHigh, k.tpHigh + k.fpHigh);
   const precisionMed = ratio(k.tpMed, k.tpMed + k.fpMed);
-  const recallMed = ratio(k.tpMed, k.pos);
+  const recallMed = ratio(k.tpRecall, k.pos);
   let verdict = "keep";
   const reasons: string[] = [];
   if (k.pos < BAR.minPositives || k.neg < BAR.minNegatives) {
@@ -141,7 +156,8 @@ const report = Object.entries(counts).map(([id, k]) => {
       reasons.push(`precision at p≥${high} is ${(precisionHigh * 100).toFixed(0)}%`);
     if (precisionMed !== null && precisionMed < BAR.precisionAtMedium)
       reasons.push(`precision at p≥${shown} is ${(precisionMed * 100).toFixed(0)}%`);
-    if ((recallMed ?? 0) < BAR.recallAtMedium) reasons.push(`recall at p≥${shown} is ${((recallMed ?? 0) * 100).toFixed(0)}%`);
+    if ((recallMed ?? 0) < BAR.recallAtMedium)
+      reasons.push(`recall at p≥${RECALL_CUTOFF ?? shown} is ${((recallMed ?? 0) * 100).toFixed(0)}%`);
     if (k.pathMisses) reasons.push(`\`paths\` exclude ${k.pathMisses} positive case(s); widen them or fix the case's file_path`);
     if (k.gatedMisses) reasons.push(`\`when\` gate skips ${k.gatedMisses} positive case(s); widen it`);
     if (reasons.length) verdict = "reword-or-drop";
@@ -149,7 +165,14 @@ const report = Object.entries(counts).map(([id, k]) => {
   return { id, high, medium, ...k, precisionHigh, precisionMed, recallMed, verdict, reasons };
 });
 
-const summary = { dir, cases: cases.length, cleanCases, cleanFalseAlarmRate: ratio(cleanFlagged, cleanCases), rules: report };
+const summary = {
+  dir,
+  recallCutoff: RECALL_CUTOFF ?? null,
+  cases: cases.length,
+  cleanCases,
+  cleanFalseAlarmRate: ratio(cleanFlagged, cleanCases),
+  rules: report,
+};
 if (args.json) {
   console.log(JSON.stringify(summary, null, 2));
 } else {

@@ -121,6 +121,28 @@ describe("validate", () => {
     }
   }, 30_000);
 
+  test("JEV_LINT_RECALL_CUTOFF counts recall and clean flags at its cutoff, and leaves precision at the rule's own", async () => {
+    const dir = repoDir();
+    try {
+      const summary = JSON.parse(await validate(dir, ["--json"], { JEV_LINT_RECALL_CUTOFF: "0.7" })) as {
+        recallCutoff: number;
+        cleanFalseAlarmRate: number;
+        rules: (Row & { recallMed: number })[];
+      };
+      const r = rows(JSON.stringify(summary));
+      expect(summary.recallCutoff).toBe(0.7);
+      // medium: null hides 0.85 and 0.75, but both reach 0.7, so recall is 3 of 3.
+      expect(r["x-no-medium"]).toMatchObject({ tpHigh: 1, tpMed: 1, fpMed: 0, fnMed: 0, recallMed: 1 });
+      // Clean case d (0.6) is below 0.7, so no clean case counts as flagged.
+      expect(summary.cleanFalseAlarmRate).toBe(0);
+      // Precision still uses each rule's own cutoffs.
+      expect(r["x-config"]).toMatchObject({ high: 0.55, tpHigh: 3, fpHigh: 1 });
+      expect(await validate(dir, [], { JEV_LINT_RECALL_CUTOFF: "0.7" })).not.toContain("recall at");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   test("JEV_LINT_HIGH / JEV_LINT_MEDIUM move the default cutoffs but not a rule's own", async () => {
     const dir = repoDir();
     try {
