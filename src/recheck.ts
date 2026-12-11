@@ -26,7 +26,9 @@ export function unresolved(records: CheckRecord[], event: StopEvent, now = Date.
   return (
     trackedFiles(recent)
       .flatMap(({ latestEdit, warnings }) => {
-        const rules = [...warnings.values()].filter((warning) => warning.pending).map((warning) => warning.hit.rule);
+        const rules = [...warnings.values()]
+          .filter((warning) => warning.pending && !warning.hit.reportOnly)
+          .map((warning) => warning.hit.rule);
         return rules.length ? [{ ...latestEdit, rules }] : [];
       })
       // An ignored file takes no slot: no commit carries it, so it needs no outcome.

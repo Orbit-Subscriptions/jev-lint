@@ -451,6 +451,8 @@ describe("formatFeedback", () => {
         model: "fake",
         asked: 1,
         gatedOut: 0,
+        ruleRevision: "r1",
+        evaluatedRules: [],
       },
     ]);
     expect(feedback).toContain(

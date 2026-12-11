@@ -89,6 +89,8 @@ describe("lint helpers", () => {
       model: "m",
       asked: 1,
       gatedOut: 0,
+      ruleRevision: "r1",
+      evaluatedRules: [],
     };
     expect(formatFeedback([{ ...base, findings: [] }])).toBe("");
     const text = formatFeedback([{ ...base, findings: [{ ruleId: "r", probability: 0.6, tier: "medium", fix: "do x" }] }]);
@@ -110,6 +112,8 @@ describe("lint helpers", () => {
       model: "m",
       asked: 1,
       gatedOut: 0,
+      ruleRevision: "r1",
+      evaluatedRules: [],
       findings: [{ ruleId: "r", probability: 0.9, tier: "high" as const, fix: "x" }],
     };
     const saved = process.env.JEV_LINT_DISMISS_HINT;

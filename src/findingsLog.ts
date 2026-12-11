@@ -43,6 +43,7 @@ export type Flagged = {
   fix?: string;
   lines?: FlaggedLines;
   located?: FlaggedLocations;
+  reportOnly?: true; // recorded for audit; never shown to the agent or re-checked
 };
 
 export type CheckRecord = {
@@ -61,6 +62,8 @@ export type CheckRecord = {
   error?: string; // the check failed (timeout, API error); fail-open means the agent saw nothing
   latencyMs?: number; // time for the judge call
   inputTokens?: number; // judge input tokens (Jev bills input only)
+  ruleRevision?: string; // hash of the rule set, cutoffs, and shown tiers that judged the check
+  evaluatedRules?: string[]; // rules the judge answered with a valid score
   asked?: number; // rules sent to the judge after the gate
   gatedOut?: number; // rules skipped by their `when` patterns
 };
@@ -121,6 +124,7 @@ export function toRecords(results: LintResult[], changes: ChangedFile[], event: 
         rule: f.ruleId,
         p: Number(f.probability.toFixed(3)),
         tier: f.tier,
+        ...(f.reportOnly ? { reportOnly: true as const } : {}),
         ...(f.evidence ? { evidence: f.evidence, fix: f.fix } : {}),
         ...(lines ? { lines } : {}),
         ...(f.located === undefined
@@ -147,6 +151,8 @@ export function toRecords(results: LintResult[], changes: ChangedFile[], event: 
       latencyMs: Math.round(r.latencyMs),
       inputTokens: r.inputTokens,
       asked: r.asked,
+      ruleRevision: r.ruleRevision,
+      evaluatedRules: r.evaluatedRules,
       gatedOut: r.gatedOut,
       ...(flagged.length ? { excerpt } : {}),
     };

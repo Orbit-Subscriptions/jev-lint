@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { assignedFlagCall } from "./booleanTrapGate";
@@ -36,6 +37,8 @@ export type Rule = {
   // the "double-check" tier for this rule, so only high-confidence findings are shown.
   thresholds?: RuleThresholds;
   status?: "candidate";
+  // `reportOnly`: the findings log records the rule's findings, but the agent never sees them.
+  reportOnly?: boolean;
 };
 export type RuleThresholds = { high?: number; medium?: number | null | Record<string, number> };
 // `filenames`: exact file names that belong to the set when the extension alone can't say
@@ -52,6 +55,7 @@ export type Finding = {
   evidence?: WarningEvidence;
   when?: string[];
   located?: Located;
+  reportOnly?: true;
 };
 
 // Built-in packs live in rules/<language>.json ("hygiene") and rules/<language>.<pack>.json.
@@ -201,6 +205,8 @@ export type LintResult = {
   model: string;
   asked: number; // rules sent to the model after gating
   gatedOut: number; // rules skipped by their `when` patterns
+  ruleRevision: string; // hash of the full rule set, cutoffs, and shown tiers that judged the change
+  evaluatedRules: string[]; // asked rules with a valid score
 };
 
 export async function lintChange(
@@ -243,6 +249,10 @@ export async function lintChange(
   )
     throw new Error("Invalid or missing whole-file recheck score");
 
+  const ruleRevision = createHash("sha256")
+    .update(JSON.stringify({ rules: full, thresholds: opts.thresholds ?? THRESHOLDS, tiers: process.env.JEV_LINT_TIERS ?? "high,medium" }))
+    .digest("hex");
+  const evaluatedRules = asked.rules.filter(({ id }) => Number.isFinite(response.answers[id]?.noul)).map(({ id }) => id);
   const probabilities: Record<string, number> = {};
   const findings: Finding[] = [];
   for (const rule of ruleSet.rules) {
@@ -257,6 +267,7 @@ export async function lintChange(
         fix: rule.fix,
         evidence: warningEvidence(rule, change.addedCode, call),
         ...(rule.when ? { when: rule.when } : {}),
+        ...(rule.reportOnly === true ? { reportOnly: true as const } : {}),
       });
   }
   findings.sort((a, b) => b.probability - a.probability);
@@ -266,12 +277,17 @@ export async function lintChange(
   // A skipped, failed, or late locate run leaves the finding's tier as it is.
   try {
     const timeoutMs = (opts.timeoutMs ?? 10_000) - (performance.now() - started);
-    const { located, unconfirmed } = await locateFindings(change, ruleSet, findings, {
-      timeoutMs,
-      thresholds: opts.thresholds,
-      judge: { baseUrl: opts.baseUrl, provider: opts.provider, model: opts.model, postReview: opts.postReview },
-      answeredBy: response.model,
-    });
+    const { located, unconfirmed } = await locateFindings(
+      change,
+      ruleSet,
+      findings.filter((finding) => !finding.reportOnly),
+      {
+        timeoutMs,
+        thresholds: opts.thresholds,
+        judge: { baseUrl: opts.baseUrl, provider: opts.provider, model: opts.model, postReview: opts.postReview },
+        answeredBy: response.model,
+      },
+    );
     for (const f of findings) {
       const found = located.get(f.ruleId);
       if (found !== undefined) f.located = found;
@@ -292,5 +308,7 @@ export async function lintChange(
     model: response.model,
     asked: asked.rules.length,
     gatedOut: ruleSet.rules.length - asked.rules.length,
+    ruleRevision,
+    evaluatedRules,
   };
 }

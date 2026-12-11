@@ -421,6 +421,11 @@ controls which rules apply in that repo:
 - `thresholds` sets a rule's own confidence cutoffs, e.g. `{"ts-no-magic-numbers": {"medium": null}}`
   to show only its high-confidence findings.
 
+A repo rule with `"reportOnly": true` is still asked, and its findings go to the findings log
+with `reportOnly`, but the agent never sees them and the re-check skips them. Use it to pilot a
+rule before it gives feedback. Each findings-log record also carries `ruleRevision`, a hash of
+the rules, cutoffs, and tiers that judged it, and `evaluatedRules`, the rules the judge scored.
+
 A repo rule can also carry `paths` globs (e.g. `["src/routes/**"]` or `["**/*.tsx"]`) so it's
 only asked where its convention holds. That's useful in multi-language repos, and for
 folder-specific rules.

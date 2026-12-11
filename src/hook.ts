@@ -102,7 +102,7 @@ async function main() {
   if (process.env.JEV_LINT_DEBUG) for (const s of settled) if (!s.ok) process.stderr.write(`[jev-lint] check failed: ${s.error}\n`);
   const results = settled
     .flatMap((s) => (s.ok && s.value ? [s.value] : []))
-    .map((r): LintResult => ({ ...r, findings: r.findings.filter((f) => tiers.has(f.tier)) }));
+    .map((r): LintResult => ({ ...r, findings: r.findings.filter((f) => f.reportOnly || tiers.has(f.tier)) }));
 
   if (process.env.JEV_LINT_LOG) {
     const errors = settled.flatMap((s) => (s.ok ? [] : [s.error]));
@@ -129,7 +129,9 @@ async function main() {
 
   const feedback = formatFeedback(results);
   if (pre) {
-    const high = results.flatMap((r) => r.findings.filter((f) => f.tier === "high").map((f) => `${r.filePath}|${f.ruleId}`));
+    const high = results.flatMap((r) =>
+      r.findings.filter((f) => !f.reportOnly && f.tier === "high").map((f) => `${r.filePath}|${f.ruleId}`),
+    );
     const blocking = high.filter((key) => countDenial(event.session_id, key) < MAX_DENIALS);
     if (blocking.length) {
       for (const key of blocking) recordDenial(event.session_id, key);

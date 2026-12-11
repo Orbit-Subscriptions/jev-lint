@@ -18,8 +18,8 @@ function summary(f: Finding) {
 export function formatFeedback(results: LintResult[]): string {
   const lines: string[] = [];
   for (const result of results) {
-    const high = result.findings.filter((f) => f.tier === "high");
-    const medium = result.findings.filter((f) => f.tier === "medium");
+    const high = result.findings.filter((f) => !f.reportOnly && f.tier === "high");
+    const medium = result.findings.filter((f) => !f.reportOnly && f.tier === "medium");
     if (!high.length && !medium.length) continue;
 
     const scope = result.changeKind === "write" ? "checked the whole file this Write produced" : "checked only the code this edit added";
