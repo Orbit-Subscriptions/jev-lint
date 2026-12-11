@@ -21,6 +21,7 @@ import {
   THRESHOLDS,
   tierFor,
 } from "./lint";
+import { addedCodeForJev } from "./prose";
 import { loadRepoDir } from "./repoRules";
 
 const BAR = { minPositives: 3, minNegatives: 2, precisionAtHigh: 0.9, recallAtMedium: 0.8, precisionAtMedium: 0.75 };
@@ -76,7 +77,7 @@ const worker = async () => {
   for (let c = queue.shift(); c; c = queue.shift()) {
     const set = setFor(c.file_path);
     if (!set) continue;
-    const state = { language: set.language, file_path: c.file_path, added_code: c.code };
+    const state = { language: set.language, file_path: c.file_path, added_code: addedCodeForJev(set.language, c.code) };
     const response = await askNouls(state, buildQuestions(set, assignedCallFor(set, c.code)), { timeoutMs: 30_000, retries: 3 });
     const { answers } = response;
     model ??= response.model;

@@ -3,6 +3,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { assignedFlagCall } from "./booleanTrapGate";
 import type { ChangedFile } from "./extract";
 import { askNouls, type JudgeProvider, type NoulQuestion } from "./jev";
+import { addedCodeForJev } from "./prose";
 import { findRepoConfig } from "./repoRules";
 import { ruleApplies } from "./ruleGate";
 import { type WarningEvidence, warningEvidence } from "./warningEvidence";
@@ -216,7 +217,7 @@ export async function lintChange(
   const gate = opts.gate ?? process.env.JEV_LINT_GATE !== "off";
   const asked = gate ? gateRules(ruleSet, change.addedCode, change.unchangedFlagLines) : ruleSet;
   const call = assignedCallFor(asked, change.addedCode, change.unchangedFlagLines);
-  const state = { language: ruleSet.language, file_path: change.filePath, added_code: change.addedCode };
+  const state = { language: ruleSet.language, file_path: change.filePath, added_code: addedCodeForJev(ruleSet.language, change.addedCode) };
   const started = performance.now();
   const response = asked.rules.length
     ? await askNouls(state, buildQuestions(asked, call), opts)
