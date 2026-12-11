@@ -17,6 +17,7 @@
 
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { bashChanges, saveBashSnapshot } from "./bashChanges";
 import { MAX_FILES, runChecks, type Settled } from "./checks";
 import { checkViaDaemon, daemonEnabled, startDaemon } from "./daemonClient";
 import { extractChanges } from "./extract";
@@ -61,7 +62,15 @@ async function main() {
   const raw = await Bun.stdin.text();
   const event = JSON.parse(raw);
   const pre = event.hook_event_name === "PreToolUse";
-  if (event.hook_event_name && event.hook_event_name !== "PostToolUse" && !pre) return;
+  // A Bash command names no file: PreToolUse snapshots the working tree, and PostToolUse diffs it.
+  // A command that exits non-zero ends with PostToolUseFailure instead, and it can still change files.
+  const bash = event.tool_name === "Bash";
+  const failure = bash && event.hook_event_name === "PostToolUseFailure";
+  if (event.hook_event_name && event.hook_event_name !== "PostToolUse" && !pre && !failure) return;
+  if (bash && pre) {
+    saveBashSnapshot(event);
+    return;
+  }
 
   const tiers = new Set((process.env.JEV_LINT_TIERS ?? "high,medium").split(","));
   const timeoutMs = Number(process.env.JEV_LINT_TIMEOUT_MS ?? 8000);
@@ -71,7 +80,7 @@ async function main() {
   // JEV_LINT_SCOPE=all checks them anyway; the findings log still only keeps repo files.
   const cwd = event.cwd ?? process.cwd();
   const everything = process.env.JEV_LINT_SCOPE === "all";
-  const changes = extractChanges(event)
+  const changes = (bash ? bashChanges(event) : extractChanges(event))
     .filter((c) => everything || isInsideRepo(c.filePath, cwd))
     .slice(0, MAX_FILES);
   if (!changes.length) return;
@@ -138,7 +147,7 @@ async function main() {
     const output =
       process.env.JEV_LINT_MODE === "block"
         ? { decision: "block", reason: feedback }
-        : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: feedback } };
+        : { hookSpecificOutput: { hookEventName: failure ? "PostToolUseFailure" : "PostToolUse", additionalContext: feedback } };
     process.stdout.write(JSON.stringify(output));
   }
 

@@ -309,6 +309,18 @@ Or by hand:
   "hooks": [{ "type": "command", "command": "JEV_LINT_MODEL=jev-1.13.0 bun \"/absolute/path/to/jev-lint/src/hook.ts\"", "timeout": 15 }] }
 ```
 
+**Bash commands (Claude Code):** a Bash command names no file, so the hook snapshots the
+working tree before the command and checks each file the command changed after it. Add the
+same command under `hooks.PreToolUse`, `hooks.PostToolUse`, and `hooks.PostToolUseFailure`:
+
+```json
+{ "matcher": "Bash",
+  "hooks": [{ "type": "command", "command": "JEV_LINT_MODEL=jev-1.13.0 bun \"/absolute/path/to/jev-lint/src/hook.ts\"", "timeout": 15 }] }
+```
+
+A file whose content existed before the command, in the base commit or a stash entry, is
+skipped: `git checkout`, `git pull`, `git reset`, or `git stash pop` wrote it, not the agent.
+
 `--skills` links the skills into `~/.agents/skills`, `~/.claude/skills` and `~/.codex/skills`,
 so they're available in every repo.
 
