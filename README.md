@@ -532,7 +532,7 @@ Two rules were removed because the model is weak at counting and tracing; use a 
 | `JEV_LINT_TIMEOUT_MS` | `8000` | Shared timeout budget for all files in a hook event |
 | `JEV_LINT_LOG` | unset | Debug: append every raw judgment to a JSONL file |
 | `JEV_LINT_FINDINGS_LOG` | `~/.local/state/jev-lint/findings.jsonl` | Findings log used by `jev-lint-learn`; `off` disables it |
-| `TYPESAFE_BASE_URL` | `https://api.typesafe.ai` | Any `/v1/systemone` server, e.g. a local Kev or Laya (no key needed) |
+| `TYPESAFE_BASE_URL` | `https://api.typesafe.ai` | Any `/v1/systemone` server, e.g. a local Kev or Laya (no key needed). `https://openrouter.ai` sends the same request to OpenRouter's Decisions API, with `OPENROUTER_API_KEY` |
 | `JEV_LINT_RECHECK` | `on` | `off` disables the end-of-turn re-check (`src/recheck.ts`) that gives each finding a fixed/kept outcome |
 | `JEV_LINT_SCOPE` | `repo` | Only files inside the repo around the session's cwd are checked; `all` also checks scratch files elsewhere (such as `/tmp` debug scripts, where printing is usually intended) |
 | `JEV_LINT_DAEMON` | `on` | `off` checks in the hook process every time. When `on`, the first check starts a small background process that keeps the API connection open and reads the key once; later checks go through it (about 100 ms faster each). It is local only (a user-only Unix socket), exits after 30 idle minutes (`JEV_LINT_DAEMON_IDLE_MS`) or when jev-lint's code changes, and the hook falls back to checking in process if it is unavailable. |
