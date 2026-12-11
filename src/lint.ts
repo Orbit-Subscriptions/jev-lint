@@ -3,6 +3,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { assignedFlagCall } from "./booleanTrapGate";
 import type { ChangedFile } from "./extract";
 import { askNouls, type JudgeProvider, type NoulQuestion } from "./jev";
+import { type Located, locateFindings } from "./locate";
 import { addedCodeForJev } from "./prose";
 import { findRepoConfig } from "./repoRules";
 import { ruleApplies } from "./ruleGate";
@@ -41,8 +42,17 @@ export type RuleThresholds = { high?: number; medium?: number | null | Record<st
 // (Bazel's BUILD, BUILD.bazel, WORKSPACE, MODULE.bazel).
 export type RuleSet = { language: string; extensions: string[]; filenames?: string[]; rules: Rule[] };
 export type Tier = "high" | "medium";
+// `located`: for a Markdown finding, the places that break the rule on their own (locate.ts).
 // `when` is carried so the findings log can point at the lines that most plausibly triggered it.
-export type Finding = { ruleId: string; probability: number; tier: Tier; fix: string; evidence?: WarningEvidence; when?: string[] };
+export type Finding = {
+  ruleId: string;
+  probability: number;
+  tier: Tier;
+  fix: string;
+  evidence?: WarningEvidence;
+  when?: string[];
+  located?: Located;
+};
 
 // Built-in packs live in rules/<language>.json ("hygiene") and rules/<language>.<pack>.json.
 // "hygiene": small code-hygiene rules. "practices": opinionated framework and language best
@@ -250,6 +260,26 @@ export async function lintChange(
       });
   }
   findings.sort((a, b) => b.probability - a.probability);
+
+  // Locating never fails the check: without locations, the agent gets the finding as before. A
+  // fix-tier Markdown finding that no paragraph or sentence confirms becomes one to double-check.
+  // A skipped, failed, or late locate run leaves the finding's tier as it is.
+  try {
+    const timeoutMs = (opts.timeoutMs ?? 10_000) - (performance.now() - started);
+    const { located, unconfirmed } = await locateFindings(change, ruleSet, findings, {
+      timeoutMs,
+      thresholds: opts.thresholds,
+      judge: { baseUrl: opts.baseUrl, provider: opts.provider, model: opts.model, postReview: opts.postReview },
+      answeredBy: response.model,
+    });
+    for (const f of findings) {
+      const found = located.get(f.ruleId);
+      if (found !== undefined) f.located = found;
+      if (unconfirmed.has(f.ruleId) && f.tier === "high") f.tier = "medium";
+    }
+  } catch {
+    // no locations
+  }
 
   return {
     filePath: change.filePath,

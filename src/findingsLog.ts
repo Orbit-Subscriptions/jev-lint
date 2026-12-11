@@ -3,7 +3,7 @@
 // and the jev-lint-learn skill).
 //
 // One JSON line per checked file:
-//   {ts, session, agent?, repo, file, tool, changeKind, model, flagged: [{rule, p, tier, lines?}], excerpt?}
+//   {ts, session, agent?, repo, file, tool, changeKind, model, flagged: [{rule, p, tier, lines?, located?}], excerpt?}
 // `session` is the hook's session_id. Claude Code and Codex both give subagents the root
 // conversation's session_id and add `agent_id` (Codex: the subagent's own thread id), so
 // `agent` is what tells a subagent's edits apart from its parent's.
@@ -21,6 +21,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
 import type { ChangedFile } from "./extract";
 import type { LintResult, Tier } from "./lint";
+import type { Located, Location } from "./locate";
 import { firstGateMatch } from "./ruleGate";
 
 import type { WarningEvidence } from "./warningEvidence";
@@ -30,7 +31,18 @@ const LINES_BEFORE = 3;
 const LINES_AFTER = 6;
 
 export type FlaggedLines = { start: number; text: string };
-export type Flagged = { rule: string; p: number; tier: Tier; evidence?: WarningEvidence; fix?: string; lines?: FlaggedLines };
+// `located`: the line, quote, and key of each place that locate.ts named for a Markdown finding,
+// and whether the list can omit a place that reached the cutoff.
+export type FlaggedLocations = { locations: Omit<Location, "probability">[]; partial: Located["partial"] };
+export type Flagged = {
+  rule: string;
+  p: number;
+  tier: Tier;
+  evidence?: WarningEvidence;
+  fix?: string;
+  lines?: FlaggedLines;
+  located?: FlaggedLocations;
+};
 
 export type CheckRecord = {
   ts: string;
@@ -100,6 +112,14 @@ export function toRecords(results: LintResult[], changes: ChangedFile[], event: 
         tier: f.tier,
         ...(f.evidence ? { evidence: f.evidence, fix: f.fix } : {}),
         ...(lines ? { lines } : {}),
+        ...(f.located === undefined
+          ? {}
+          : {
+              located: {
+                locations: f.located.locations.map(({ line, quote, key }) => ({ ...(line === undefined ? {} : { line }), quote, key })),
+                partial: f.located.partial,
+              },
+            }),
       };
     });
     const excerpt = flagged.find((f) => f.lines)?.lines?.text ?? code.slice(0, EXCERPT_CHARS);

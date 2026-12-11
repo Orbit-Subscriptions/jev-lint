@@ -1,6 +1,13 @@
 import type { Finding, LintResult } from "./lint";
 
 function describe(f: Finding) {
+  const locations = f.located?.locations ?? [];
+  if (!locations.length) return summary(f);
+  const where = locations.map((l) => `      ${l.line === undefined ? "" : `line ${l.line}: `}"${l.quote}"`);
+  return [summary(f), "    Where:", ...where].join("\n");
+}
+
+function summary(f: Finding) {
   const e = f.evidence;
   if (!e) return `  - ${f.ruleId} (p=${f.probability.toFixed(2)}): ${f.fix}`;
   const where = e.snippetLine ? ` [checked snippet line ${e.snippetLine}]` : "";
