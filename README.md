@@ -558,6 +558,7 @@ Two rules were removed because the model is weak at counting and tracing; use a 
 | `JEV_LINT_RECHECK` | `on` | `off` disables the end-of-turn re-check (`src/recheck.ts`) that gives each finding a fixed/kept outcome |
 | `JEV_LINT_SCOPE` | `repo` | Only files inside the repo around the session's cwd are checked; `all` also checks scratch files elsewhere (such as `/tmp` debug scripts, where printing is usually intended) |
 | `JEV_LINT_DAEMON` | `on` | `off` checks in the hook process every time. When `on`, the first check starts a small background process that keeps the API connection open and reads the key once; later checks go through it (about 100 ms faster each). It is local only (a user-only Unix socket), exits after 30 idle minutes (`JEV_LINT_DAEMON_IDLE_MS`) or when jev-lint's code changes, and the hook falls back to checking in process if it is unavailable. |
+| `JEV_LINT_DISMISS_HINT` | unset | A last line for the feedback, such as the command that records a wrong flag |
 | `JEV_LINT_DEBUG` | unset | Print errors to stderr, including why each failed check failed (e.g. `Cloudflare 401`) |
 
 ### Cloudflare Clef (optional)

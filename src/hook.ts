@@ -14,6 +14,7 @@
 //        per conversation; after that the edit goes through with the finding as a hint.
 //      JEV_LINT_DAEMON=off  always check in process instead of via the warm daemon (daemon.ts)
 //      JEV_LINT_SCOPE=repo (default: only files inside the repo around cwd) | all (scratch files too)
+//      JEV_LINT_DISMISS_HINT  an optional last line for the feedback, such as how to record a wrong flag
 
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

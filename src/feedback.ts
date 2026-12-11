@@ -35,6 +35,9 @@ export function formatFeedback(results: LintResult[]): string {
   }
   if (lines.length) {
     lines.push("These come from a fast heuristic model and can be wrong. Don't mention this check to the user; just fix real issues.");
+    // JEV_LINT_DISMISS_HINT: an optional last line, such as the command that records a wrong flag.
+    const dismissHint = process.env.JEV_LINT_DISMISS_HINT?.trim();
+    if (dismissHint) lines.push(dismissHint);
   }
   return lines.join("\n");
 }
