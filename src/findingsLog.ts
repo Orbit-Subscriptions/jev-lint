@@ -32,7 +32,7 @@ const LINES_BEFORE = 3;
 const LINES_AFTER = 6;
 
 export type FlaggedLines = { start: number; text: string };
-// `located`: the line, quote, and key of each place that locate.ts named for a Markdown finding,
+// `located`: the line, quote, and key of each place that locate.ts named for a finding,
 // and whether the list can omit a place that reached the cutoff.
 export type FlaggedLocations = { locations: Omit<Location, "probability">[]; partial: Located["partial"] };
 export type Flagged = {
