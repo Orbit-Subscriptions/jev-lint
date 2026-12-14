@@ -49,6 +49,43 @@ function splitMarkdownSentences(text: string): string {
   return lines.join("\n");
 }
 
+// The sentences of Markdown `addedCode` that `removedCode` does not hold, one per line, for a change
+// that replaced `removedCode`. Markdown can hold a whole paragraph on one line, so an edit of one
+// word adds the line's other sentences too. Each sentence or other line outside code fences that
+// `removedCode` holds is dropped, as often as `removedCode` holds it. Blank lines and fenced code
+// stay, so paragraphs and fences keep their shape.
+export function changedSentences(addedCode: string, removedCode: string): string {
+  const unchanged = new Map<string, number>();
+  for (const line of proseLines(removedCode)) unchanged.set(line, (unchanged.get(line) ?? 0) + 1);
+  const kept: string[] = [];
+  let fence: string | undefined;
+  for (const line of splitMarkdownSentences(addedCode).split("\n")) {
+    const trimmed = line.trim();
+    const [, marker, rest = ""] = trimmed.match(FENCE) ?? [];
+    const prose = fence === undefined && marker === undefined && trimmed !== "";
+    if (fence && marker?.[0] === fence[0] && marker.length >= fence.length && !rest.trim()) fence = undefined;
+    else if (!fence && marker) fence = marker;
+    const count = prose ? (unchanged.get(trimmed) ?? 0) : 0;
+    if (count > 0) unchanged.set(trimmed, count - 1);
+    else kept.push(line);
+  }
+  return kept.join("\n");
+}
+
+// The trimmed, non-blank lines of `text` outside code fences, after the sentence split.
+function proseLines(text: string): string[] {
+  const lines: string[] = [];
+  let fence: string | undefined;
+  for (const line of splitMarkdownSentences(text).split("\n")) {
+    const trimmed = line.trim();
+    const [, marker, rest = ""] = trimmed.match(FENCE) ?? [];
+    if (fence && marker?.[0] === fence[0] && marker.length >= fence.length && !rest.trim()) fence = undefined;
+    else if (!fence && marker) fence = marker;
+    else if (!fence && trimmed !== "") lines.push(trimmed);
+  }
+  return lines;
+}
+
 // The text Jev reads as `added_code` for one rule set's language.
 export function addedCodeForJev(language: string, addedCode: string): string {
   return language === "markdown" ? splitMarkdownSentences(addedCode) : addedCode;

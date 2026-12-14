@@ -81,14 +81,20 @@ function unquotePath(path: string): string {
     );
 }
 
-// The added lines of each added or modified file, from `git diff -U0` output.
+// The added and removed lines of each added or modified file, from `git diff -U0` output.
 function parseUnifiedDiff(diff: string, root: string): ChangedFile[] {
   const files: ChangedFile[] = [];
-  let current: { filePath: string; lines: string[] } | undefined;
+  let current: { filePath: string; lines: string[]; removedLines: string[] } | undefined;
   // Header lines run from "diff --git" to the first "@@". An added line can itself start with "++ ".
   let inHeader = false;
   const flush = () => {
-    if (current?.lines.length) files.push({ filePath: current.filePath, addedCode: current.lines.join("\n"), changeKind: "patch" });
+    if (current?.lines.length)
+      files.push({
+        filePath: current.filePath,
+        addedCode: current.lines.join("\n"),
+        changeKind: "patch",
+        ...(current.removedLines.length ? { removedCode: current.removedLines.join("\n") } : {}),
+      });
     current = undefined;
   };
   for (const line of diff.split("\n")) {
@@ -101,10 +107,11 @@ function parseUnifiedDiff(diff: string, root: string): ChangedFile[] {
     if (inHeader && line.startsWith("+++ ")) {
       // Git ends the header with a tab when the path has a space.
       const path = unquotePath(line.slice(4).replace(/\t$/, ""));
-      current = path.startsWith("b/") ? { filePath: join(root, path.slice(2)), lines: [] } : undefined;
+      current = path.startsWith("b/") ? { filePath: join(root, path.slice(2)), lines: [], removedLines: [] } : undefined;
       continue;
     }
     if (!inHeader && current && line.startsWith("+")) current.lines.push(line.slice(1));
+    if (!inHeader && current && line.startsWith("-")) current.removedLines.push(line.slice(1));
   }
   flush();
   return files;

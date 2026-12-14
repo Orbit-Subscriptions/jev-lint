@@ -9,9 +9,9 @@ describe("extractChanges", () => {
     ]);
   });
 
-  test("Edit returns only new_string", () => {
+  test("Edit returns new_string as the added code and old_string as the removed code", () => {
     const [change] = extractChanges({ tool_name: "Edit", tool_input: { file_path: "a.ts", old_string: "old", new_string: "new" } });
-    expect(change.addedCode).toBe("new");
+    expect([change.addedCode, change.removedCode]).toEqual(["new", "old"]);
   });
 
   test("MultiEdit joins every new_string", () => {
@@ -25,7 +25,7 @@ describe("extractChanges", () => {
         ],
       },
     });
-    expect(change.addedCode).toBe("b\n\nd");
+    expect([change.addedCode, change.removedCode]).toEqual(["b\n\nd", "a\n\nc"]);
   });
 
   test("unrelated tools produce nothing", () => {
@@ -34,7 +34,7 @@ describe("extractChanges", () => {
 });
 
 describe("parseApplyPatch", () => {
-  test("keeps + lines per file and skips deletes, context and - lines", () => {
+  test("keeps + lines per file as added code and - lines as removed code, and skips deletes and context", () => {
     const patch = [
       "*** Begin Patch",
       "*** Update File: src/a.ts",
@@ -49,14 +49,14 @@ describe("parseApplyPatch", () => {
       "*** End Patch",
     ].join("\n");
     expect(parseApplyPatch(patch)).toEqual([
-      { filePath: "src/a.ts", addedCode: "added one\nadded two", changeKind: "patch" },
+      { filePath: "src/a.ts", addedCode: "added one\nadded two", changeKind: "patch", removedCode: "removed" },
       { filePath: "src/b.ts", addedCode: "new file", changeKind: "patch" },
     ]);
   });
 
   test("CRLF patches parse like LF patches", () => {
     const patch = "*** Begin Patch\r\n*** Update File: src/a.ts\r\n@@\r\n-old\r\n+new line\r\n*** End Patch\r\n";
-    expect(parseApplyPatch(patch)).toEqual([{ filePath: "src/a.ts", addedCode: "new line", changeKind: "patch" }]);
+    expect(parseApplyPatch(patch)).toEqual([{ filePath: "src/a.ts", addedCode: "new line", changeKind: "patch", removedCode: "old" }]);
   });
 
   test("a patch with only removals yields nothing", () => {

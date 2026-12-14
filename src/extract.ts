@@ -2,10 +2,13 @@
 
 import { unchangedFlagLines } from "./booleanTrapGate";
 
+// `removedCode`: the text that the change replaced, when the change says. lint.ts judges only the
+// Markdown sentences of `addedCode` that `removedCode` does not hold.
 export type ChangedFile = {
   filePath: string;
   unchangedFlagLines?: number[];
   addedCode: string;
+  removedCode?: string;
   changeKind: "write" | "edit" | "patch" | "recheck";
 };
 
@@ -26,18 +29,29 @@ export function extractChanges(event: HookEvent): ChangedFile[] {
     case "MultiEdit": {
       const edits = event.tool_name === "Edit" ? [input] : Array.isArray(input.edits) ? input.edits : [];
       const parts: string[] = [];
+      const replaced: string[] = [];
       const ignored: number[] = [];
       let start = 0;
       for (const edit of edits) {
         if (typeof edit?.new_string !== "string" || (!edit.new_string && event.tool_name === "MultiEdit")) continue;
         parts.push(edit.new_string);
         const lines = edit.new_string.split("\n");
-        if (typeof edit.old_string === "string")
+        if (typeof edit.old_string === "string") {
+          replaced.push(edit.old_string);
           ignored.push(...unchangedFlagLines(edit.old_string.split("\n"), lines).map((i) => start + i));
+        }
         start += lines.length + 1;
       }
       return filePath && parts.length
-        ? [{ filePath, addedCode: parts.join("\n\n"), changeKind: "edit", ...(ignored.length ? { unchangedFlagLines: ignored } : {}) }]
+        ? [
+            {
+              filePath,
+              addedCode: parts.join("\n\n"),
+              changeKind: "edit",
+              ...(replaced.length ? { removedCode: replaced.join("\n\n") } : {}),
+              ...(ignored.length ? { unchangedFlagLines: ignored } : {}),
+            },
+          ]
         : [];
     }
     case "apply_patch": {
@@ -53,7 +67,7 @@ export function extractChanges(event: HookEvent): ChangedFile[] {
 // Only additions enter model input. Removed lines can identify unchanged flag lists within a replacement block.
 export function parseApplyPatch(patch: string): ChangedFile[] {
   const files: ChangedFile[] = [];
-  let current: { filePath: string; lines: string[]; ignored: number[] } | null = null;
+  let current: { filePath: string; lines: string[]; removedLines: string[]; ignored: number[] } | null = null;
 
   const removed: string[] = [];
   let start = 0;
@@ -71,6 +85,7 @@ export function parseApplyPatch(patch: string): ChangedFile[] {
         filePath: current.filePath,
         addedCode: current.lines.join("\n"),
         changeKind: "patch",
+        ...(current.removedLines.length ? { removedCode: current.removedLines.join("\n") } : {}),
         ...(current.ignored.length ? { unchangedFlagLines: current.ignored } : {}),
       });
     }
@@ -82,12 +97,13 @@ export function parseApplyPatch(patch: string): ChangedFile[] {
     const header = line.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
     if (header) {
       flush();
-      if (header[1] !== "Delete") current = { filePath: header[2].trim(), lines: [], ignored: [] };
+      if (header[1] !== "Delete") current = { filePath: header[2].trim(), lines: [], removedLines: [], ignored: [] };
       continue;
     }
     if (!current) continue; // Begin/End Patch, Move to
     if (line.startsWith("+")) current.lines.push(line.slice(1));
     else if (line.startsWith("-")) {
+      current.removedLines.push(line.slice(1));
       if (line.includes("true") || line.includes("false")) removed.push(line.slice(1));
     } else finishBlock();
   }

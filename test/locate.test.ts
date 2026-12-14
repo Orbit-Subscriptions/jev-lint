@@ -410,6 +410,24 @@ describe("lintChange", () => {
     return Object.fromEntries((result?.findings ?? []).map((f) => [f.ruleId, f.tier]));
   };
 
+  test("a change that names the text it replaced is judged on its new sentences only", async () => {
+    const before = "The owner decided, and the standard records it. Each step runs once.";
+    const after = "The owner decided, and the standard records it. Each step runs twice.";
+    const judge = async (removedCode?: string) => {
+      asked.length = 0;
+      const result = await lintChange(
+        { filePath: join(repo, "plan.md"), addedCode: after, changeKind: "patch", ...(removedCode === undefined ? {} : { removedCode }) },
+        { packs: ["repo"], baseUrl, timeoutMs: 5000 },
+      );
+      return { flagged: (result?.findings ?? []).map((f) => f.ruleId), asked: [...asked] };
+    };
+    expect((await judge()).flagged).toEqual(["md-compound"]);
+    expect(await judge(before)).toEqual({ flagged: [], asked: ["Each step runs twice."] });
+    expect(
+      await lintChange({ filePath: join(repo, "plan.md"), addedCode: before, changeKind: "patch", removedCode: before }),
+    ).toBeUndefined();
+  });
+
   test("a high flag that no paragraph or sentence confirms comes out medium", async () => {
     expect(await tiers("The first step reads.\n\nThe second step writes.")).toEqual({ "md-compound": "medium", "md-spanning": "medium" });
   });

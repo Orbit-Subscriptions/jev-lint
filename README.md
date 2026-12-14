@@ -480,8 +480,11 @@ it's kept:
 ### Rule packs
 
 After every file edit, a PostToolUse hook sends the added code to Jev in one call. Rules
-whose trigger patterns don't appear in the code are skipped (the pattern **gate**). Findings
-go back to the agent in two tiers:
+whose trigger patterns don't appear in the code are skipped (the pattern **gate**). Markdown
+can hold a whole paragraph on one line, so an edit of one word adds the line's other sentences
+too. When a change names the text it replaced, as an edit, a patch, or a Bash command's diff
+does, a Markdown check therefore sends only the sentences that the replaced text did not hold.
+Findings go back to the agent in two tiers:
 
 - **p ≥ 0.8** — "Likely violations — fix these"
 - **0.5 ≤ p < 0.8** — "Possible violations — double-check; ignore if the code is actually fine"
