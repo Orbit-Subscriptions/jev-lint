@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addedCodeForJev } from "../src/prose";
+import { addedCodeForJev, changedSentences } from "../src/prose";
 
 const markdown = (text: string) => addedCodeForJev("markdown", text);
 
@@ -41,5 +41,28 @@ describe("addedCodeForJev: one Markdown prose sentence per line", () => {
   test("TypeScript stays as it is", () => {
     const code = "// One claim. Another claim.\nconst a = 1";
     expect(addedCodeForJev("typescript", code)).toBe(code);
+  });
+});
+
+describe("changedSentences: the Markdown sentences that a change added", () => {
+  test("an edit of one sentence on a one-line paragraph keeps only that sentence", () => {
+    const before = "Run it once on each target. Read each target back. Before you time a verb that deletes, follow the rules.";
+    const after = "Run it one time on each target. Read each target back. Before you time a verb that deletes, follow the rules.";
+    expect(changedSentences(after, before)).toBe("Run it one time on each target.");
+  });
+
+  test("blank lines keep paragraphs apart, and an unchanged heading or list item is dropped", () => {
+    const before = "# Plan\n\n- The worker retries.\n- It stops.";
+    const after = "# Plan\n\n- The worker retries.\n- It stops after three attempts.\n\nA new paragraph.";
+    expect(changedSentences(after, before)).toBe("\n- It stops after three attempts.\n\nA new paragraph.");
+  });
+
+  test("a sentence the change repeats is kept as often as the removed text lacks it", () => {
+    expect(changedSentences("Run it. Run it.", "Run it.")).toBe("Run it.");
+  });
+
+  test("fenced code stays whole, even where the removed text holds its lines", () => {
+    const fenced = "```sh\nbun test\n```";
+    expect(changedSentences(`${fenced}\nNew sentence.`, "bun test")).toBe(`${fenced}\nNew sentence.`);
   });
 });

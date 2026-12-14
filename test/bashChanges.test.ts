@@ -36,7 +36,7 @@ describe("bashChanges: the code a Bash command added", () => {
     writeFileSync(join(repo, "a.ts"), "export const a = 2;\n");
     writeFileSync(join(repo, "b.ts"), "export const b = 3;\n");
     expect(bashChanges(e)).toEqual([
-      { filePath: join(repo, "a.ts"), addedCode: "export const a = 2;", changeKind: "patch" },
+      { filePath: join(repo, "a.ts"), addedCode: "export const a = 2;", changeKind: "patch", removedCode: "export const a = 1;" },
       { filePath: join(repo, "b.ts"), addedCode: "export const b = 3;", changeKind: "patch" },
     ]);
   });
@@ -123,7 +123,9 @@ describe("bashChanges: the code a Bash command added", () => {
     saveBashSnapshot(e);
     writeFileSync(join(repo, "a.ts"), "export const a = 11;\n");
     git(repo, "commit", "-qa", "--amend", "--no-edit");
-    expect(bashChanges(e)).toEqual([{ filePath: join(repo, "a.ts"), addedCode: "export const a = 11;", changeKind: "patch" }]);
+    expect(bashChanges(e)).toEqual([
+      { filePath: join(repo, "a.ts"), addedCode: "export const a = 11;", changeKind: "patch", removedCode: "export const a = 1;" },
+    ]);
   });
 
   test("a file that git stash pop restores is skipped", () => {

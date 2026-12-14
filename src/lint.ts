@@ -5,7 +5,7 @@ import { assignedFlagCall } from "./booleanTrapGate";
 import type { ChangedFile } from "./extract";
 import { askNouls, type JudgeProvider, type NoulQuestion } from "./jev";
 import { type Located, locateFindings } from "./locate";
-import { addedCodeForJev } from "./prose";
+import { addedCodeForJev, changedSentences } from "./prose";
 import { findRepoConfig } from "./repoRules";
 import { ruleApplies } from "./ruleGate";
 import { type WarningEvidence, warningEvidence } from "./warningEvidence";
@@ -210,7 +210,7 @@ export type LintResult = {
 };
 
 export async function lintChange(
-  change: ChangedFile,
+  submitted: ChangedFile,
   opts: {
     timeoutMs?: number;
     retries?: number;
@@ -225,9 +225,14 @@ export async function lintChange(
     onlyRules?: string[]; // ask just these rules (the end-of-session re-check)
   } = {},
 ): Promise<LintResult | undefined> {
-  const full = ruleSetFor(change.filePath, opts.packs, opts.cwd);
+  const full = ruleSetFor(submitted.filePath, opts.packs, opts.cwd);
   const ruleSet = full && opts.onlyRules ? { ...full, rules: full.rules.filter((r) => opts.onlyRules?.includes(r.id)) } : full;
   if (ruleSet && !ruleSet.rules.length) return undefined;
+  // In Markdown, a change that names the text it replaced is judged on its new sentences only.
+  const change =
+    ruleSet?.language === "markdown" && submitted.removedCode !== undefined
+      ? { ...submitted, addedCode: changedSentences(submitted.addedCode, submitted.removedCode) }
+      : submitted;
   if (!ruleSet || !change.addedCode.trim() || change.addedCode.length > MAX_ADDED_CHARS) return undefined;
 
   const gate = opts.gate ?? process.env.JEV_LINT_GATE !== "off";
