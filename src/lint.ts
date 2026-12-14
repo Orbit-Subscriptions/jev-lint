@@ -45,7 +45,7 @@ export type RuleThresholds = { high?: number; medium?: number | null | Record<st
 // (Bazel's BUILD, BUILD.bazel, WORKSPACE, MODULE.bazel).
 export type RuleSet = { language: string; extensions: string[]; filenames?: string[]; rules: Rule[] };
 export type Tier = "high" | "medium";
-// `located`: for a Markdown finding, the places that break the rule on their own (locate.ts).
+// `located`: the places that break the rule on their own (locate.ts).
 // `when` is carried so the findings log can point at the lines that most plausibly triggered it.
 export type Finding = {
   ruleId: string;

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Finding, formatFeedback, lintChange, type RuleSet } from "../src/lint";
-import { locateFindings, markdownBlocks } from "../src/locate";
+import { codeBlocks, locateFindings, markdownBlocks } from "../src/locate";
 
 describe("markdownBlocks", () => {
   test("paragraphs split at blank lines, headings stand alone, and fenced code is skipped", () => {
@@ -82,6 +82,16 @@ const doc = [
   "- The first step reads.",
   "- The second step writes.",
 ].join("\n");
+
+describe("codeBlocks", () => {
+  test("paragraphs split at blank lines, and a line that starts with # or a fence stays code", () => {
+    const text = ["#!/usr/bin/env bun", "const a = 1;", "", "", "```", "  const b = 2;", "  return b;"].join("\n");
+    expect(codeBlocks(text)).toEqual([
+      { line: 1, text: "#!/usr/bin/env bun\nconst a = 1;" },
+      { line: 5, text: "```\n  const b = 2;\n  return b;" },
+    ]);
+  });
+});
 
 describe("locateFindings", () => {
   test("a write quotes the sentence that breaks the rule, or the paragraph when no sentence does alone", async () => {
@@ -359,16 +369,60 @@ describe("locateFindings", () => {
     expect(asked).toEqual([]);
   });
 
-  test("skips a re-check, a TypeScript file, and a short deadline", async () => {
+  const typescript: RuleSet = { language: "typescript", extensions: [".ts"], rules: [{ ...rule, id: "ts-compound" }] };
+  const code = ["const first = 1;", "", "function run() {", "  // first. second.", "  return 2;", "}", "", "const last = 3;"].join("\n");
+
+  test("a TypeScript write quotes the paragraph that breaks the rule, without asking about sentences", async () => {
+    asked.length = 0;
+    const { located, unconfirmed } = await locateFindings(
+      { filePath: "/x/a.ts", addedCode: code, changeKind: "write" },
+      typescript,
+      [finding("ts-compound")],
+      { timeoutMs: 5000, judge: { baseUrl } },
+    );
+    expect(located.get("ts-compound")?.locations.map((l) => [l.line, l.quote])).toEqual([
+      [3, "function run() { // first. second. return 2; }"],
+    ]);
+    expect(unconfirmed.size).toBe(0);
+    expect(asked).toEqual(["const first = 1;", "function run() {\n  // first. second.\n  return 2;\n}", "const last = 3;"]);
+  });
+
+  test("a TypeScript edit finds its paragraph's line in the file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jev-locate-"));
+    const file = join(dir, "a.ts");
+    writeFileSync(file, `import { x } from "./x";\n\n${code}\n`);
+    const { located } = await locateFindings(
+      { filePath: file, addedCode: code, changeKind: "edit" },
+      typescript,
+      [finding("ts-compound")],
+      {
+        timeoutMs: 5000,
+        judge: { baseUrl },
+      },
+    );
+    expect(located.get("ts-compound")?.locations.map((l) => l.line)).toEqual([5]);
+  });
+
+  test("a TypeScript rule that no paragraph confirms names its likeliest paragraph and stays confirmed", async () => {
+    const { located, unconfirmed } = await locateFindings(
+      { filePath: "/x/a.ts", addedCode: "const first = 1;\n\nconst second = 2;\n\nconst third = 3;", changeKind: "write" },
+      typescript,
+      [finding("ts-compound")],
+      { timeoutMs: 5000, judge: { baseUrl } },
+    );
+    expect(located.get("ts-compound")?.locations.map((l) => [l.line, l.quote])).toEqual([[1, "const first = 1;"]]);
+    expect(unconfirmed.size).toBe(0);
+  });
+
+  test("skips a re-check and a short deadline", async () => {
     asked.length = 0;
     const findings = [finding(rule.id)];
-    const typescript: RuleSet = { ...ruleSet, language: "typescript" };
     const runs = [
       locateFindings({ filePath: "/x/plan.md", addedCode: doc, changeKind: "recheck" }, ruleSet, findings, {
         timeoutMs: 5000,
         judge: { baseUrl },
       }),
-      locateFindings({ filePath: "/x/a.ts", addedCode: doc, changeKind: "write" }, typescript, findings, {
+      locateFindings({ filePath: "/x/a.ts", addedCode: code, changeKind: "recheck" }, typescript, [finding("ts-compound")], {
         timeoutMs: 5000,
         judge: { baseUrl },
       }),

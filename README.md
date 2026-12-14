@@ -113,15 +113,13 @@ jev-lint moves that check to the moment the file is written. In plain terms:
 4. Every check is logged, so the team can see where agents keep tripping up and adjust
    rules or instructions later — see [What's in the box](#whats-in-the-box).
 
-For Markdown, each prose sentence goes on its own line before Jev reads it. When a Markdown
-check flags a rule, the hook asks the rule again about each paragraph and then each sentence,
-and the feedback lists the places that break it under `Where:`. A fix-tier Markdown finding
-that no paragraph or sentence confirms on its own becomes one to double-check.
-
-For Markdown, each prose sentence goes on its own line before Jev reads it. When a Markdown
-check flags a rule, the hook asks the rule again about each paragraph and then each sentence,
-and the feedback lists the places that break it under `Where:`. A fix-tier Markdown finding
-that no paragraph or sentence confirms on its own becomes one to double-check.
+For Markdown, each prose sentence goes on its own line before Jev reads it. When a check flags
+a rule, the hook asks the rule again about each paragraph, a run of lines between blank lines,
+and the feedback lists the places that break it under `Where:`, each with its line. For
+Markdown, it also asks about each sentence of those paragraphs, and quotes the sentence that
+breaks the rule. A fix-tier Markdown finding that no paragraph or sentence confirms on its own
+becomes one to double-check. A finding on code keeps its tier, because a paragraph of code can
+lack the declarations that the rule's answer rests on.
 
 For the tiers, the pattern gate, and the rest of the mechanics, see
 [Rule packs](#rule-packs) in the reference section below.
