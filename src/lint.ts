@@ -129,12 +129,10 @@ export function ruleSetFor(filePath: string, packs?: Pack[], cwd = process.cwd()
   const seen = new Set<string>();
   const merged = mergeRuleSets(sets);
   const relPath = repo ? relative(dirname(repo.dir), absolute) : filePath;
-  const excluded = (r: Rule) => r.excludePaths?.some((glob) => matchesGlob(glob, absolute)) ?? false;
   const off = (r: Rule) =>
-    excluded(r) ||
     repo?.disable?.includes(r.id) ||
     repo?.skipPaths?.[r.id]?.some((glob) => matchesGlob(glob, relPath)) ||
-    !rulePathsMatch(r, relPath);
+    !rulePathsMatch(r, relPath, absolute);
   const candidates = process.env.JEV_LINT_CANDIDATES === "on";
   if (merged)
     merged.rules = merged.rules
@@ -153,7 +151,8 @@ export function matchesGlob(glob: string, path: string): boolean {
   }
 }
 
-export function rulePathsMatch(rule: Rule, relPath: string): boolean {
+export function rulePathsMatch(rule: Rule, relPath: string, absolute: string): boolean {
+  if (rule.excludePaths?.some((glob) => matchesGlob(glob, absolute))) return false;
   return !rule.paths?.length || rule.paths.some((glob) => matchesGlob(glob, relPath));
 }
 

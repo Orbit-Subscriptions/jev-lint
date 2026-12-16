@@ -1,15 +1,18 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ruleSetFor } from "../src/lint";
 
 // Mock /v1/systemone: every rule asked gets the probability written in the case's code ("p=0.85"),
 // so which tier a case lands in depends only on each rule's cutoffs.
+const asked = new Map<string, string[]>();
 const mock = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
-    const body = (await req.json()) as { state: { added_code: string }; questions: Record<string, unknown> };
+    const body = (await req.json()) as { state: { file_path: string; added_code: string }; questions: Record<string, unknown> };
+    asked.set(body.state.file_path, Object.keys(body.questions));
     const noul = Number(/p=([\d.]+)/.exec(body.state.added_code)?.[1] ?? 0);
     const answers = Object.fromEntries(Object.keys(body.questions).map((id) => [id, { type: "noul", noul }]));
     return Response.json({ model: "mock", answers, usage: { input_tokens: 1, output_tokens: 0 } });
@@ -82,6 +85,50 @@ type Row = {
 const rows = (json: string) => Object.fromEntries((JSON.parse(json) as { rules: Row[] }).rules.map((r) => [r.id, r]));
 
 describe("validate", () => {
+  test("excludePaths skips negatives and counts excluded positives as misses even at 80% recall", async () => {
+    const root = mkdtempSync(join(tmpdir(), "jev-lint-paths-"));
+    const dir = join(root, ".jev-lint");
+    try {
+      mkdirSync(dir);
+      const paths = ["src/**"];
+      const tests = join(root, "src/*.test.ts");
+      const rules = [
+        { ...rule("valid"), paths, excludePaths: [tests] },
+        { ...rule("too-broad"), paths, excludePaths: [tests, "**/e.ts"] },
+      ];
+      writeFileSync(join(dir, "ts.rules.json"), JSON.stringify({ language: "typescript", extensions: [".ts"], rules }));
+      const cases = [
+        ...["a", "b", "c", "d", "e"].map((id) => ({ id, file_path: `src/${id}.ts`, code: "// p=1", labels: ["valid", "too-broad"] })),
+        { id: "f", file_path: "src/f.ts", code: "// p=0", labels: [] },
+        { id: "g", file_path: "src/g.ts", code: "// p=0", labels: [] },
+        { id: "test", file_path: "src/a.test.ts", code: "// p=1", labels: [] },
+        { id: "other", file_path: "other/a.ts", code: "// p=1", labels: [] },
+      ];
+      writeFileSync(join(dir, "cases.jsonl"), cases.map((c) => JSON.stringify(c)).join("\n"));
+
+      asked.clear();
+      const json = await validate(dir, ["--json"]);
+      const r = rows(json);
+      expect(r.valid).toMatchObject({ pos: 5, neg: 2, pathMisses: 0, fpMed: 0, recallMed: 1, verdict: "keep" });
+      expect(r["too-broad"]).toMatchObject({
+        pos: 5,
+        neg: 2,
+        pathMisses: 1,
+        fnMed: 1,
+        recallMed: 0.8,
+        verdict: "reword-or-drop",
+        reasons: [expect.stringContaining("excludePaths")],
+      });
+      expect(JSON.parse(json).cleanFalseAlarmRate).toBe(0);
+      for (const c of cases) {
+        const runtime = ruleSetFor(c.file_path, ["repo"], root);
+        expect(asked.get(c.file_path)).toEqual(runtime?.rules.map((r) => r.id));
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   test("grades each rule at its own cutoffs, not 0.8 / 0.5", async () => {
     const dir = repoDir();
     try {

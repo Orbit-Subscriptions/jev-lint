@@ -124,6 +124,10 @@ local findings log. It can still run the evals and the rule validation.
 bun ~/Repos/jev-lint/src/validate.ts .jev-lint      # every rule must come back "keep"
 ```
 
+If a rule reports `pathMisses`, check its `paths` and `excludePaths` against the labeled
+positives. The validator skips the same paths as the hook for both rule fields. An excluded
+positive prevents `keep` even when recall meets the threshold.
+
 **An instruction or skill change** (`AGENTS.md`, `CLAUDE.md`, `.claude/skills/…`):
 
 ```sh
