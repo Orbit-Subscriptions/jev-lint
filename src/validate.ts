@@ -11,7 +11,7 @@
 // Exit code 1 when any rule fails the bar, so it can gate CI or an agent loop.
 
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { askNouls } from "./jev";
 import {
@@ -55,6 +55,7 @@ const RECALL_CUTOFF = recallCutoff();
 
 const { values: args, positionals } = parseArgs({ allowPositionals: true, options: { json: { type: "boolean", default: false } } });
 const dir = resolve(positionals[0] ?? ".jev-lint");
+const root = dirname(dir);
 const casesFile = join(dir, "cases.jsonl");
 if (!existsSync(dir)) throw new Error(`no ${dir}`);
 
@@ -91,25 +92,36 @@ const worker = async () => {
   for (let c = queue.shift(); c; c = queue.shift()) {
     const set = setFor(c.file_path);
     if (!set) continue;
+    const clean = !set.rules.some((r) => c.labels.includes(r.id));
+    if (clean) cleanCases++;
+
+    const absolute = resolve(root, c.file_path);
+    const relPath = relative(root, absolute);
+    const rules: Rule[] = [];
+    for (const r of set.rules) {
+      if (rulePathsMatch(r, relPath, absolute)) {
+        rules.push(r);
+      } else if (c.labels.includes(r.id)) {
+        // An excluded positive is a miss even though the judge never sees it.
+        const k = counts[r.id];
+        k.pos++;
+        k.fnMed++;
+        k.pathMisses++;
+      }
+    }
+    if (!rules.length) continue;
+
+    const scoped = { ...set, rules };
     const state = { language: set.language, file_path: c.file_path, added_code: addedCodeForJev(set.language, c.code) };
-    const response = await askNouls(state, buildQuestions(set, assignedCallFor(set, c.code)), { timeoutMs: 30_000, retries: 3 });
+    const questions = buildQuestions(scoped, assignedCallFor(scoped, c.code));
+    const response = await askNouls(state, questions, { timeoutMs: 30_000, retries: 3 });
     const { answers } = response;
     model ??= response.model;
     let flagged = false;
-    for (const r of set.rules) {
+    for (const r of rules) {
       const p = answers[r.id]?.noul ?? 0;
       const actual = c.labels.includes(r.id);
       const k = counts[r.id];
-      // Cases' file_path is repo-relative. Out-of-scope files are never asked: a labeled
-      // positive there is a miss the rule's `paths` caused; a negative there proves nothing.
-      if (!rulePathsMatch(r, c.file_path)) {
-        if (actual) {
-          k.pos++;
-          k.fnMed++;
-          k.pathMisses++;
-        }
-        continue;
-      }
       if (actual) k.pos++;
       else k.neg++;
       // The hook never asks a rule whose `when` gate doesn't match, so a gated-out positive is a miss.
@@ -122,10 +134,7 @@ const worker = async () => {
       if (actual) recalled ? k.tpRecall++ : k.fnMed++;
       flagged ||= recalled;
     }
-    if (!c.labels.some((l) => set.rules.some((r) => r.id === l))) {
-      cleanCases++;
-      if (flagged) cleanFlagged++;
-    }
+    if (clean && flagged) cleanFlagged++;
   }
 };
 await Promise.all(Array.from({ length: 6 }, worker));
@@ -148,6 +157,7 @@ const report = Object.entries(counts).map(([id, k]) => {
   const recallMed = ratio(k.tpRecall, k.pos);
   let verdict = "keep";
   const reasons: string[] = [];
+  if (k.pathMisses) reasons.push(`\`paths\` or \`excludePaths\` skip ${k.pathMisses} positive case(s). Check the globs and file_path`);
   if (k.pos < BAR.minPositives || k.neg < BAR.minNegatives) {
     verdict = "needs-cases";
     reasons.push(`${k.pos} positives / ${k.neg} negatives (need ≥${BAR.minPositives} / ≥${BAR.minNegatives})`);
@@ -158,7 +168,6 @@ const report = Object.entries(counts).map(([id, k]) => {
       reasons.push(`precision at p≥${shown} is ${(precisionMed * 100).toFixed(0)}%`);
     if ((recallMed ?? 0) < BAR.recallAtMedium)
       reasons.push(`recall at p≥${RECALL_CUTOFF ?? shown} is ${((recallMed ?? 0) * 100).toFixed(0)}%`);
-    if (k.pathMisses) reasons.push(`\`paths\` exclude ${k.pathMisses} positive case(s); widen them or fix the case's file_path`);
     if (k.gatedMisses) reasons.push(`\`when\` gate skips ${k.gatedMisses} positive case(s); widen it`);
     if (reasons.length) verdict = "reword-or-drop";
   }

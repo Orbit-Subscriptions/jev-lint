@@ -424,9 +424,11 @@ with `reportOnly`, but the agent never sees them and the re-check skips them. Us
 rule before it gives feedback. Each findings-log record also carries `ruleRevision`, a hash of
 the rules, cutoffs, and tiers that judged it, and `evaluatedRules`, the rules the judge scored.
 
-A repo rule can also carry `paths` globs (e.g. `["src/routes/**"]` or `["**/*.tsx"]`) so it's
-only asked where its convention holds. That's useful in multi-language repos, and for
-folder-specific rules.
+A rule's `paths` globs match repo-relative paths, such as `src/routes/**`. Its `excludePaths`
+globs match absolute paths, so use `**/*.test.ts` to skip test files anywhere. Exclusions
+take precedence. The validator resolves each case's `file_path` from the directory containing
+`.jev-lint/`. When either filter skips a rule, a labeled positive counts as a miss and a
+negative doesn't count toward the rule's minimum of two negatives.
 
 To see what the rules would flag on existing code before enabling them, run
 `bun src/check.ts <files…>`. This

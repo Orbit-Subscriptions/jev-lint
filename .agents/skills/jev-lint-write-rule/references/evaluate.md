@@ -2,8 +2,9 @@
 
 ## Cases (`.jev-lint/cases.jsonl`)
 
-Each line is `{"id","file_path","code","labels"}`, where `file_path` is repo-relative so any
-`paths` globs apply.
+Each line is `{"id","file_path","code","labels"}`. Give a repo-relative `file_path` for
+`paths` globs. The validator resolves it against the repo root for `excludePaths` globs.
+Only negatives within the rule's scope count toward its minimum.
 - **Positives:** at least 3. Cover every pattern the question names, not just the easiest one.
 - **Hard negatives:** at least 2, taken from the rule's `false` list. They should look like
   violations but aren't: a real assertion that resembles a tautology, a helper the repo uses
@@ -26,7 +27,7 @@ A rule is `keep` only if all of these hold (each rule graded at **its own** cuto
 - precision is at least 75% and recall at least 80% at p ≥ the rule's medium cutoff
   (its double-check tier; if the rule sets `medium: null` there is no double-check
   tier and the "shown" metrics are measured at the high cutoff);
-- its `when` gate and `paths` don't exclude any labeled positive;
+- its `when` gate, `paths` and `excludePaths` allow every labeled positive;
 - it has enough cases.
 
 Otherwise the verdict is `reword-or-drop` or `needs-cases`.
