@@ -119,9 +119,9 @@ describe("lint helpers", () => {
     const saved = process.env.JEV_LINT_DISMISS_HINT;
     try {
       delete process.env.JEV_LINT_DISMISS_HINT;
-      expect(formatFeedback([result])).toEndWith("just fix real issues.");
+      expect(formatFeedback([result])).toEndWith("Fix real issues.");
       process.env.JEV_LINT_DISMISS_HINT = "When a flag is wrong, record why: dismiss <rule>";
-      expect(formatFeedback([result])).toEndWith("just fix real issues.\nWhen a flag is wrong, record why: dismiss <rule>");
+      expect(formatFeedback([result])).toEndWith("Fix real issues.\nWhen a flag is wrong, record why: dismiss <rule>");
       expect(formatFeedback([{ ...result, findings: [] }])).toBe("");
     } finally {
       if (saved === undefined) delete process.env.JEV_LINT_DISMISS_HINT;
