@@ -21,6 +21,11 @@ describe("addedCodeForJev: one Markdown prose sentence per line", () => {
     expect(markdown(line)).toBe("Call `db.query.shops.findFirst()` first, e.g. from a command.\nThen read `row.id`.");
   });
 
+  test("a sentence that starts with an inline code span splits onto its own line", () => {
+    const bullet = "- Run the verification command first. `cli check --write` prints the status.";
+    expect(markdown(bullet)).toBe("- Run the verification command first.\n  `cli check --write` prints the status.");
+  });
+
   test("code fences, tables, and headings stay as they are", () => {
     const text = ["## Retry. Policy", "```ts", "a(). b()", "```", "| One. Two | Three |"].join("\n");
     expect(markdown(text)).toBe(text);
@@ -59,6 +64,12 @@ describe("changedSentences: the Markdown sentences that a change added", () => {
 
   test("a sentence the change repeats is kept as often as the removed text lacks it", () => {
     expect(changedSentences("Run it. Run it.", "Run it.")).toBe("Run it.");
+  });
+
+  test("an edit beside an unchanged sentence starting with an inline code span drops the unchanged sentence", () => {
+    const before = "- Run the check on one target. `cli run --flag` prints the summary.";
+    const after = "- Run the check on each target. `cli run --flag` prints the summary.";
+    expect(changedSentences(after, before)).toBe("- Run the check on each target.");
   });
 
   test("fenced code stays whole, even where the removed text holds its lines", () => {

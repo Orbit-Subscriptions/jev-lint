@@ -84,16 +84,32 @@ function unquotePath(path: string): string {
 // The added and removed lines of each added or modified file, from `git diff -U0` output.
 function parseUnifiedDiff(diff: string, root: string): ChangedFile[] {
   const files: ChangedFile[] = [];
-  let current: { filePath: string; lines: string[]; removedLines: string[] } | undefined;
+  let current:
+    | {
+        filePath: string;
+        addedHunks: string[][];
+        removedHunks: string[][];
+        added: string[];
+        removed: string[];
+      }
+    | undefined;
   // Header lines run from "diff --git" to the first "@@". An added line can itself start with "++ ".
   let inHeader = false;
+  const flushHunk = () => {
+    if (!current) return;
+    if (current.added.length) current.addedHunks.push(current.added);
+    if (current.removed.length) current.removedHunks.push(current.removed);
+    current.added = [];
+    current.removed = [];
+  };
   const flush = () => {
-    if (current?.lines.length)
+    flushHunk();
+    if (current?.addedHunks.length)
       files.push({
         filePath: current.filePath,
-        addedCode: current.lines.join("\n"),
+        addedCode: current.addedHunks.map((hunk) => hunk.join("\n")).join("\n\n"),
         changeKind: "patch",
-        ...(current.removedLines.length ? { removedCode: current.removedLines.join("\n") } : {}),
+        ...(current.removedHunks.length ? { removedCode: current.removedHunks.map((hunk) => hunk.join("\n")).join("\n\n") } : {}),
       });
     current = undefined;
   };
@@ -103,15 +119,21 @@ function parseUnifiedDiff(diff: string, root: string): ChangedFile[] {
       inHeader = true;
       continue;
     }
-    if (inHeader && line.startsWith("@@")) inHeader = false;
+    if (line.startsWith("@@")) {
+      if (inHeader) inHeader = false;
+      else flushHunk();
+      continue;
+    }
     if (inHeader && line.startsWith("+++ ")) {
       // Git ends the header with a tab when the path has a space.
       const path = unquotePath(line.slice(4).replace(/\t$/, ""));
-      current = path.startsWith("b/") ? { filePath: join(root, path.slice(2)), lines: [], removedLines: [] } : undefined;
+      current = path.startsWith("b/")
+        ? { filePath: join(root, path.slice(2)), addedHunks: [], removedHunks: [], added: [], removed: [] }
+        : undefined;
       continue;
     }
-    if (!inHeader && current && line.startsWith("+")) current.lines.push(line.slice(1));
-    if (!inHeader && current && line.startsWith("-")) current.removedLines.push(line.slice(1));
+    if (!inHeader && current && line.startsWith("+")) current.added.push(line.slice(1));
+    if (!inHeader && current && line.startsWith("-")) current.removed.push(line.slice(1));
   }
   flush();
   return files;

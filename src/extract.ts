@@ -67,41 +67,59 @@ export function extractChanges(event: HookEvent): ChangedFile[] {
 // Only additions enter model input. Removed lines can identify unchanged flag lists within a replacement block.
 export function parseApplyPatch(patch: string): ChangedFile[] {
   const files: ChangedFile[] = [];
-  let current: { filePath: string; lines: string[]; removedLines: string[]; ignored: number[] } | null = null;
+  let current: {
+    filePath: string;
+    addedBlocks: string[][];
+    removedBlocks: string[][];
+    added: string[];
+    removedLines: string[];
+    ignored: number[];
+  } | null = null;
 
   const removed: string[] = [];
-  let start = 0;
+  let lineOffset = 0;
   const finishBlock = () => {
-    if (current && removed.length) {
-      for (const i of unchangedFlagLines(removed, current.lines.slice(start))) current.ignored.push(start + i);
+    if (current) {
+      if (current.added.length) {
+        if (removed.length) {
+          for (const i of unchangedFlagLines(removed, current.added)) current.ignored.push(lineOffset + i);
+        }
+        current.addedBlocks.push(current.added);
+        lineOffset += current.added.length + 1;
+        current.added = [];
+      }
+      if (current.removedLines.length) {
+        current.removedBlocks.push(current.removedLines);
+        current.removedLines = [];
+      }
     }
     removed.length = 0;
-    start = current?.lines.length ?? 0;
   };
   const flush = () => {
     finishBlock();
-    if (current?.lines.length) {
+    if (current?.addedBlocks.length) {
       files.push({
         filePath: current.filePath,
-        addedCode: current.lines.join("\n"),
+        addedCode: current.addedBlocks.map((block) => block.join("\n")).join("\n\n"),
         changeKind: "patch",
-        ...(current.removedLines.length ? { removedCode: current.removedLines.join("\n") } : {}),
+        ...(current.removedBlocks.length ? { removedCode: current.removedBlocks.map((block) => block.join("\n")).join("\n\n") } : {}),
         ...(current.ignored.length ? { unchangedFlagLines: current.ignored } : {}),
       });
     }
     current = null;
-    start = 0;
+    lineOffset = 0;
   };
 
   for (const line of patch.split(/\r?\n/)) {
     const header = line.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
     if (header) {
       flush();
-      if (header[1] !== "Delete") current = { filePath: header[2].trim(), lines: [], removedLines: [], ignored: [] };
+      if (header[1] !== "Delete")
+        current = { filePath: header[2].trim(), addedBlocks: [], removedBlocks: [], added: [], removedLines: [], ignored: [] };
       continue;
     }
     if (!current) continue; // Begin/End Patch, Move to
-    if (line.startsWith("+")) current.lines.push(line.slice(1));
+    if (line.startsWith("+")) current.added.push(line.slice(1));
     else if (line.startsWith("-")) {
       current.removedLines.push(line.slice(1));
       if (line.includes("true") || line.includes("false")) removed.push(line.slice(1));
