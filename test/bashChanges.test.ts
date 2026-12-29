@@ -171,6 +171,35 @@ describe("bashChanges: the code a Bash command added", () => {
     expect(bashChanges(e)).toEqual([]);
   });
 
+  test("disjoint diff hunks are separated by a blank line while contiguous lines stay together", () => {
+    writeFileSync(
+      join(repo, "a.ts"),
+      ["export const one = 1;", "export const keepA = 2;", "export const keepB = 3;", "export const two = 4;", ""].join("\n"),
+    );
+    git(repo, "commit", "-qam", "multi-line");
+    const e = event("update two disjoint regions");
+    saveBashSnapshot(e);
+    writeFileSync(
+      join(repo, "a.ts"),
+      [
+        "export const one = 10;",
+        "export const oneExtra = 11;",
+        "export const keepA = 2;",
+        "export const keepB = 3;",
+        "export const two = 40;",
+        "",
+      ].join("\n"),
+    );
+    expect(bashChanges(e)).toEqual([
+      {
+        filePath: join(repo, "a.ts"),
+        addedCode: "export const one = 10;\nexport const oneExtra = 11;\n\nexport const two = 40;",
+        changeKind: "patch",
+        removedCode: "export const one = 1;\n\nexport const two = 4;",
+      },
+    ]);
+  });
+
   test("without a snapshot from PreToolUse there is nothing to diff", () => {
     writeFileSync(join(repo, "a.ts"), "export const a = 6;\n");
     expect(bashChanges(event("sed -i 's/1/6/' a.ts"))).toEqual([]);

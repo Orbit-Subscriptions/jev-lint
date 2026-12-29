@@ -7,7 +7,7 @@
 // A sentence ends at `.`, `!`, or `?`, after any closing quotes, brackets, or emphasis. The next
 // sentence starts with a capital letter, a digit, a code span, emphasis, a link, an opening quote,
 // or an opening bracket.
-const SENTENCE_BREAK = /(?<=[.!?]["')\]*_]*)\s+(?=[A-Z0-9`*[("])/;
+const SENTENCE_BREAK = /(?<=[.!?]["')\]*_]*)\s+(?=[A-Z0-9\uE000*[("])/;
 const LINE_PREFIX = /^(\s*(?:[-*+]|\d+\.)\s+|\s*>\s*|\s*)(.*)$/;
 // Abbreviations whose period does not end a sentence.
 const ABBREVIATION = /\b(e\.g|i\.e|etc|vs|approx)\./g;

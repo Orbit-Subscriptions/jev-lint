@@ -59,6 +59,30 @@ describe("parseApplyPatch", () => {
     expect(parseApplyPatch(patch)).toEqual([{ filePath: "src/a.ts", addedCode: "new line", changeKind: "patch", removedCode: "old" }]);
   });
 
+  test("separates disjoint hunks with a blank line and adjusts unchangedFlagLines offsets", () => {
+    const patch = [
+      "*** Begin Patch",
+      "*** Update File: src/a.ts",
+      "@@",
+      "-old one",
+      "+added one",
+      "+added two",
+      " unchanged context",
+      "-const prev = run(true, false);",
+      "+const next = run(true, false);",
+      "*** End Patch",
+    ].join("\n");
+    expect(parseApplyPatch(patch)).toEqual([
+      {
+        filePath: "src/a.ts",
+        addedCode: "added one\nadded two\n\nconst next = run(true, false);",
+        changeKind: "patch",
+        removedCode: "old one\n\nconst prev = run(true, false);",
+        unchangedFlagLines: [3],
+      },
+    ]);
+  });
+
   test("a patch with only removals yields nothing", () => {
     expect(parseApplyPatch("*** Begin Patch\n*** Update File: a.ts\n-x\n*** End Patch")).toEqual([]);
   });
